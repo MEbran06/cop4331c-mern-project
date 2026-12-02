@@ -1,7 +1,9 @@
 const bcrypt = require('bcryptjs');
 const { createToken } = require('../middleware/auth');
 const { MODELS, ROLES, findAccountByEmail, findAccountById, toPublicUser } = require('../utils/accounts');
-const { Membership, Event } = require('../db_schema');
+const { Membership, Event, Club } = require('../db_schema');
+const { issueCode } = require('../utils/verificationCodes');
+const { sendEmail } = require('../utils/email');
 // How much work bcrypt does per hash. Each +1 doubles the time it takes,
 // which is what makes stolen hashes slow to crack. 10 is a common default.
 const SALT_ROUNDS = 10;
@@ -29,24 +31,30 @@ exports.createUser = async (req, res, next) => {
       return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
     }
 
-    // Conflict: checks both collections, so one email can't be both a student and a club
-    if (await findAccountByEmail(email)) {
+    // Only verified accounts block sign-up. An unverified one is replaced so
+    // someone who never finished can start over (this also handles a role change).
+    const existing = await findAccountByEmail(email);
+    if (existing && existing.account.verified !== false) {
       return res.status(409).json({ error: 'An account with that email already exists' });
     }
+    if (existing) await existing.account.deleteOne();
 
     // The schemas store a hash, never the password itself
     const passwordHash = await bcrypt.hash(String(password), SALT_ROUNDS);
-    const fields = { name: String(name), email: String(email), passwordHash };
+    const fields = { name: String(name), email: String(email), passwordHash, verified: false };
     if (role === 'club') fields.description = String(description);
 
     const account = await MODELS[role].create(fields);
 
-    // A new user is logged in right away, so the response includes a token.
-    // Created
-    res
-      .status(201)
-      .location(`/api/users/${account._id}`)
-      .json({ token: createToken(account, role), user: toPublicUser(account, role) });
+    const code = await issueCode(account.email, 'verify-email');
+    await sendEmail({
+      to: account.email,
+      subject: 'Verify your email',
+      text: `Your verification code is ${code}. It expires in 15 minutes.`
+    });
+
+    // No token yet: the user gets one after POST /api/auth/verify-email
+    res.status(201).json({ message: 'Account created. Check your email for a verification code.' });
   } catch (err) {
     next(err);
   }
@@ -109,6 +117,60 @@ exports.getProfile = async (req, res, next) => {
     }
 
     res.status(400).json({ error: 'Invalid account role' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PATCH /api/users/profile
+exports.updateProfile = async (req, res, next) => {
+  try {
+    if (req.userRole !== 'club') {
+      return res.status(403).json({ error: 'Only clubs can edit a club profile' });
+    }
+
+    const { name, description } = req.body || {};
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    if (!trimmedName) {
+      return res.status(400).json({ error: 'name is required' });
+    }
+
+    // Only name and description are ever read; everything else is ignored
+    const update = { name: trimmedName };
+    if (typeof description === 'string') update.description = description.trim();
+
+    const club = await Club.findByIdAndUpdate(req.userId, update, { new: true, runValidators: true });
+    if (!club) return res.status(404).json({ error: 'User not found' });
+
+    res.status(200).json(toPublicUser(club, 'club'));
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PATCH /api/users/password
+exports.changePassword = async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'currentPassword and newPassword are required' });
+    }
+    if (String(newPassword).length < MIN_PASSWORD_LENGTH) {
+      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+    }
+
+    const found = await findAccountById(req.userId);
+    if (!found) return res.status(404).json({ error: 'User not found' });
+
+    // 400, not 401: a 401 would sign the user out in the app
+    if (!(await bcrypt.compare(String(currentPassword), found.account.passwordHash))) {
+      return res.status(400).json({ error: 'Current password is incorrect' });
+    }
+
+    found.account.passwordHash = await bcrypt.hash(String(newPassword), SALT_ROUNDS);
+    await found.account.save();
+
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

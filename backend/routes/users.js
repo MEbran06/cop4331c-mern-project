@@ -16,6 +16,12 @@ router.post('/', users.createUser);
 // GET /api/users/profile - Must precede /:userId
 router.get('/profile', requireAuth, users.getProfile);
 
+// PATCH /api/users/profile - Club edits its own profile
+router.patch('/profile', requireAuth, users.updateProfile);
+
+// PATCH /api/users/password - Change password (any logged-in user)
+router.patch('/password', requireAuth, users.changePassword);
+
 // GET /api/users/:userId - Fetch one user (only your own account)
 router.get('/:userId', requireAuth, requireSelf, users.getUser);
 
