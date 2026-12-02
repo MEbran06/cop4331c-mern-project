@@ -25,10 +25,9 @@ runtime:
         bru.setVar("studentEmail", `student-${Date.now()}@example.com`);
     - type: after-response
       code: |-
-        // The student's token and id are used by the requests that follow
+        // The emailed code is only exposed to tests (NODE_ENV=test)
         if (res.getStatus() === 201) {
-          bru.setVar("token", res.getBody().token);
-          bru.setVar("userId", res.getBody().user.id);
+          bru.setVar("studentCode", res.getBody().devCode);
         }
     - type: tests
       code: |-
@@ -38,16 +37,13 @@ runtime:
           expect(res.getStatus()).to.equal(201);
         });
 
-        test("returns a token and the new student", function () {
-          expect(body.token).to.be.a("string").and.not.be.empty;
-          expect(body.user.id).to.be.a("string");
-          expect(body.user.email).to.equal(bru.getVar("studentEmail"));
-          expect(body.user.role).to.equal("student");
+        test("asks the student to verify their email", function () {
+          expect(body.message).to.be.a("string");
+          expect(body.devCode).to.match(/^\d{6}$/);
         });
 
-        test("never returns the password or its hash", function () {
-          expect(body.user).to.not.have.property("password");
-          expect(body.user).to.not.have.property("passwordHash");
+        test("doesn't hand out a token before verification", function () {
+          expect(body).to.not.have.property("token");
         });
 
 settings:
@@ -57,4 +53,4 @@ settings:
   maxRedirects: 5
 
 docs: |-
-  Creates a new student account and saves {{token}} and {{userId}} for later requests.
+  Creates a new student account and saves {{studentCode}} for Verify Student.
