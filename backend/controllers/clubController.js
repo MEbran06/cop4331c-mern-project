@@ -84,3 +84,38 @@ exports.toggleFollowClub = async (req, res, next) => {
     next(err);
   }
 };
+
+// GET /api/clubs/:clubId/followers?limit=20&skip=0
+exports.getFollowers = async (req, res, next) => {
+  try {
+    const { clubId } = req.params;
+    if (req.userRole !== 'club' || String(req.userId) !== String(clubId)) {
+      return res.status(403).json({ error: 'You can only view your own followers' });
+    }
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const skip = Math.max(parseInt(req.query.skip, 10) || 0, 0);
+
+    const [memberships, total] = await Promise.all([
+      Membership.find({ club: clubId })
+        .sort({ joinedAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('student', 'name') // name only, never email
+        .lean(),
+      Membership.countDocuments({ club: clubId })
+    ]);
+
+    const followers = memberships
+      .filter((m) => m.student)
+      .map((m) => ({
+        id: String(m.student._id),
+        name: m.student.name,
+        followedAt: m.joinedAt.toISOString()
+      }));
+
+    res.status(200).json({ followers, total });
+  } catch (err) {
+    next(err);
+  }
+};
