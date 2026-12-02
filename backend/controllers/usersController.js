@@ -142,7 +142,6 @@ exports.updateProfile = async (req, res, next) => {
     // Only name and description are ever read; everything else is ignored
     const update = { name: trimmedName };
     if (typeof description === 'string') update.description = description.trim();
-
     const club = await Club.findByIdAndUpdate(req.userId, update, { returnDocument: 'after', runValidators: true });
     if (!club) return res.status(404).json({ error: 'User not found' });
 
