@@ -60,8 +60,10 @@ exports.forgotPassword = async (req, res, next) => {
     }
 
     const found = await findAccountByEmail(String(email));
+    let devCode;
     if (found) {
       const code = await issueCode(found.account.email, 'reset-password');
+      if (process.env.NODE_ENV === 'test') devCode = code;
       // Not awaited, so response time doesn't reveal whether the email exists
       sendEmail({
         to: found.account.email,
@@ -70,7 +72,10 @@ exports.forgotPassword = async (req, res, next) => {
       }).catch((err) => console.error('Failed to send reset email:', err));
     }
 
-    res.status(200).json({ message: 'If that email exists, a reset code has been sent.' });
+    const body = { message: 'If that email exists, a reset code has been sent.' };
+    // Lets the API tests complete the reset flow. Only sent when NODE_ENV is exactly 'test'.
+    if (devCode) body.devCode = devCode;
+    res.status(200).json(body);
   } catch (err) {
     next(err);
   }
