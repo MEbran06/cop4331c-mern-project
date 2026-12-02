@@ -1,0 +1,47 @@
+info:
+  name: Verify Club
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/auth/verify-email"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{clubEmail}}",
+        "code": "{{clubCode}}"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        // Only the club's id is kept; {{token}} stays the student's
+        if (res.getStatus() === 200) {
+          bru.setVar("clubId", res.getBody().user.id);
+        }
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns the verified club with its description", function () {
+          expect(body.user.role).to.equal("club");
+          expect(body.user.name).to.equal(bru.getVar("clubName"));
+          expect(body.user.description).to.equal("A club made by the API tests.");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Verifies the club's email and saves {{clubId}}. It does not touch {{token}}.
