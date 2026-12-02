@@ -54,7 +54,11 @@ exports.createUser = async (req, res, next) => {
     });
 
     // No token yet: the user gets one after POST /api/auth/verify-email
-    res.status(201).json({ message: 'Account created. Check your email for a verification code.' });
+    const body = { message: 'Account created. Check your email for a verification code.' };
+    // Lets the API tests finish verification without reading an inbox.
+    // Only ever sent when NODE_ENV is exactly 'test'.
+    if (process.env.NODE_ENV === 'test') body.devCode = code;
+    res.status(201).json(body);
   } catch (err) {
     next(err);
   }
@@ -139,7 +143,7 @@ exports.updateProfile = async (req, res, next) => {
     const update = { name: trimmedName };
     if (typeof description === 'string') update.description = description.trim();
 
-    const club = await Club.findByIdAndUpdate(req.userId, update, { new: true, runValidators: true });
+    const club = await Club.findByIdAndUpdate(req.userId, update, { returnDocument: 'after', runValidators: true });
     if (!club) return res.status(404).json({ error: 'User not found' });
 
     res.status(200).json(toPublicUser(club, 'club'));
