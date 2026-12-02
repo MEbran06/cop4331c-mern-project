@@ -1,0 +1,42 @@
+info:
+  name: Verify Reset Code
+  type: http
+  seq: 14
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/auth/verify-reset-code"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{studentEmail}}",
+        "code": "{{resetCode}}"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getStatus() === 200) {
+          bru.setVar("resetToken", res.getBody().resetToken);
+        }
+    - type: tests
+      code: |-
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns a reset token", function () {
+          expect(res.getBody().resetToken).to.be.a("string").and.not.be.empty;
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Exchanges {{resetCode}} for {{resetToken}}.

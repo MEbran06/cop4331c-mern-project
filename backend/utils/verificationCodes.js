@@ -42,7 +42,7 @@ async function checkCode(email, purpose, code) {
   const doc = await VerificationCode.findOneAndUpdate(
     { email: normalized, purpose },
     { $inc: { attempts: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!doc) return false;
 

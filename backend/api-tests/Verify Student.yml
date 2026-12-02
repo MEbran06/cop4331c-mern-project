@@ -1,0 +1,54 @@
+info:
+  name: Verify Student
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/auth/verify-email"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{studentEmail}}",
+        "code": "{{studentCode}}"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        // The student's token and id are used by the requests that follow
+        if (res.getStatus() === 200) {
+          bru.setVar("token", res.getBody().token);
+          bru.setVar("userId", res.getBody().user.id);
+        }
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns a token and the verified student", function () {
+          expect(body.token).to.be.a("string").and.not.be.empty;
+          expect(body.user.id).to.be.a("string");
+          expect(body.user.email).to.equal(bru.getVar("studentEmail"));
+          expect(body.user.role).to.equal("student");
+        });
+
+        test("never returns the password or its hash", function () {
+          expect(body.user).to.not.have.property("password");
+          expect(body.user).to.not.have.property("passwordHash");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  Verifies the student's email and saves {{token}} and {{userId}} for later requests.
