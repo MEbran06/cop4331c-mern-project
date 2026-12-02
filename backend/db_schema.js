@@ -8,6 +8,9 @@ const studentSchema = new Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     // Store a securely hashed password, never a plain-text password.
     passwordHash: { type: String, required: true },
+    // Email verification. No default on purpose: accounts created before this
+    // field existed have no value, and the API treats a missing value as verified.
+    verified: { type: Boolean },
   },
   { timestamps: true }
 );
@@ -18,6 +21,9 @@ const clubSchema = new Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     description: { type: String, default: "" },
+    // Email verification. No default on purpose: accounts created before this
+    // field existed have no value, and the API treats a missing value as verified.
+    verified: { type: Boolean },
   },
   { timestamps: true }
 );
