@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { fonts, spacing, Theme } from '@/constants/theme';
 import { PageContainer } from '@/components/PageContainer';
 import { ThemedDisplayTitle } from '@/components/ThemedInputs';
-import { ClubProfile, fetchClubFollowers, fetchClubProfile, Follower } from '@/utils/profiles';
+import { ClubProfile, fetchClubFollowers, fetchClubProfile, Follower, updateClubProfile } from '@/utils/profiles';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useApi } from '@/hooks/useApi';
 import { ScrollableSection } from '@/components/ScrollableSection';
@@ -36,19 +36,18 @@ type EditProfileErrors = { name?: string[], description?: string[] };
 
 async function handleSaveEdit(
     data:{name:string,description:string},
-    userId: string,
     api: ApiRequest,
-    setErrors: (errors: EditProfileErrors | undefined) => void): Promise<boolean> {
+    setErrors: (errors: EditProfileErrors | undefined) => void): Promise<ClubProfile|null> {
 
     const result = editProfileSchema.safeParse(data);
     if (!result.success) {
         setErrors(result.error.flatten().fieldErrors);
-        return false;
+        return null;
     }
     setErrors(undefined);
 
-    // TODO: call api to do the edit profile, sending result.data (trimmed values)
-    return true;
+    const profile = await updateClubProfile(result.data, api);
+    return profile;
 }
 
 export default function ClubProfilePage() {
@@ -182,9 +181,14 @@ export default function ClubProfilePage() {
                                         {
                                             setSubmitting(true);
                                             const saved = await handleSaveEdit({name: draftName, description: draftDescription},
-                                                profile.id, api, setEditErrors);
-                                            if (saved) setIsEditing(false); // on failure, stay in edit mode so they can fix it
-                                        } finally {
+                                                api, setEditErrors);
+                                            if (saved) {
+                                                SetProfile(saved);
+                                                setIsEditing(false);
+                                            }
+                                        } catch (err) {
+                                            setEditErrors({name: [err instanceof Error ? err.message : "Could not reach the server. Try again."]})
+                                        }finally {
                                             setSubmitting(false);
                                         }
                                     } else {
