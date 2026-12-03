@@ -13,7 +13,7 @@ import { ThemedDisplayTitle, ThemedInputContainer, ThemedText, ThemedTextInput }
 import { PageContainer } from '@/components/PageContainer';
 import { ApiRequest } from '@events/api';
 import { useApi } from '@/hooks/useApi';
-import { useSession } from '@/contexts/ctx';
+import { register } from '@/utils/api';
 
 const signUpFormSchema = z.object({
     role: z.enum(['club', 'student']),
@@ -22,29 +22,21 @@ const signUpFormSchema = z.object({
     password: z.string().min(8, 'Password must be at least 8 characters')
 });
 
-async function handleSubmit(data: {role: string, name: string, email: string, password: string}, 
+async function handleSubmit(data: {role: "student"|"club", name: string, email: string, password: string}, 
     setErrors: CallableFunction,
     setSignUpError: (val?:string)=>void,
-    api: ApiRequest): Promise<string>{
+    api: ApiRequest): Promise<boolean>{
     setSignUpError(undefined); // clear the last attempt's error
     const result = signUpFormSchema.safeParse(data);
     if (!result.success) {
         const flat = result.error.flatten();
         setErrors(flat.fieldErrors);
-        return '';
+        return false;
     }
     setErrors({});
 
-    const res = await api<{ token: string }>('users', { method: 'POST', body: result.data });
-    if (!res.ok) {
-        setSignUpError(res.error); 
-        return '';
-    }
-    if (!res.data) {
-        setSignUpError("token not received")
-        return '';
-    }
-    return res.data.token;
+    await register(data, api);
+    return true;
 }
 
 export default function SignUp() {
@@ -61,7 +53,7 @@ export default function SignUp() {
     const [submitting, setSubmitting] = useState(false);
     const [role, setRole] = useState<'student'|'club'>('student');
     const api = useApi();
-    const {signIn} = useSession();
+  
     return (
         <PageContainer>
         <ButtonHeader onAction={() => router.back()} buttonType='arrow-left' theme={theme}>
@@ -121,14 +113,10 @@ export default function SignUp() {
                 <ArrowButton loading={submitting} onPress={async () => {
                     setSubmitting(true);
                     try {
-                        const token = await handleSubmit({role, name: fullName, email, password}, setErrors, setSignUpErrors, api);
-                        // signing in switches the stack to the user's tabs
-                        if (token) await signIn(token);
-                        // TODO: verify once the backend sends the code
-                        // router.push({ pathname: '/verify', params: { email: email } });
-                    } catch {
-                        // the request itself failed (no connection, server down)
-                        setSignUpErrors('Could not reach the server. Try again.');
+                        const ok = await handleSubmit({role, name: fullName, email, password}, setErrors, setSignUpErrors, api);
+                        if (ok) router.push({ pathname: '/verify', params: { email: email } });
+                    } catch (err) {
+                        setSignUpErrors(err instanceof Error ? err.message : 'Could not reach the server. Try again.');
                     } finally {
                         setSubmitting(false); // always runs, even if the request throws
                     }

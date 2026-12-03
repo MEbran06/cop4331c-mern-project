@@ -29,13 +29,11 @@ async function handleSubmit(data: {email: string}, setErrors: CallableFunction, 
     }
     setErrors(undefined); // the email is valid now, so clear the old message
 
-    const {devResetToken} = await requestPasswordReset(data.email, api);
+    await requestPasswordReset(data.email, api);
     router.push({ 
         pathname: '/password-reset-code', 
         params: { 
             email: data.email,
-            // TEMP: until the backend emails a code, pass its dev token straight through
-            resetToken: devResetToken
         }
     });
 }

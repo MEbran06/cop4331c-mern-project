@@ -11,15 +11,14 @@ import { VerificationBox } from '@/components/CodeBox';
 import { ScrollableSection } from '@/components/ScrollableSection';
 import { ArrowButton } from '@/components/ThemedButton';
 import { useState, useMemo } from 'react';
+import { useApi } from '@/hooks/useApi';
+import { ApiRequest } from '@events/api';
+import { resendVerification, verifyEmail } from '@/utils/api';
+import { useSession } from '@/contexts/ctx';
 
-function handleVerification(code: string) {
-    // todo: handle the submitted verification
-    return;
-}
-
-function handleResendCode() {
-    // todo: ask the backend to send a new code
-    return;
+async function handleVerification(code: string, email: string, api: ApiRequest) {
+    const token = await verifyEmail(email, code, api);
+    return token;
 }
 
 export default function Verify() {
@@ -28,6 +27,11 @@ export default function Verify() {
     const router = useRouter();
     const { email } = useLocalSearchParams<{ email: string }>();
     const [code, setCode] = useState('');
+    const api = useApi();
+    const {signIn} = useSession();
+    const [submitting, setSubmitting] = useState(false);
+    const [verifyError, setVerifyError] = useState<string>();
+    const [resent, setResent] = useState(false);
     return (
         <PageContainer>
             <ButtonHeader onAction={() => router.back()} buttonType='arrow-left' theme={theme}>
@@ -43,17 +47,44 @@ export default function Verify() {
                 We sent a 6-digit code to <Text style={{fontFamily: fonts.bodyBold}}>{email}</Text>. Enter it below to finish signing up.
             </Text>
             <VerificationBox theme={theme} value={code} onChangeText={setCode} />
+            {!!verifyError && <Text style={styles.fieldError}>*{verifyError}</Text>}
             <View style={{marginTop: spacing.gap}}>
-                <ArrowButton disabled={code.length < 6} theme={theme} label='verify and continue' onPress={() => handleVerification(code)}/>
+                <ArrowButton onPress={async () => {
+                    setSubmitting(true);
+                    try {
+                        const token = await handleVerification(code, email, api);
+                        await signIn(token);
+                    } catch (err) {
+                        setVerifyError(err instanceof Error ? err.message : 'Could not reach the server. Try again.');
+                    } finally {
+                        setSubmitting(false);
+                    }
+                   
+                    
+                }} disabled={code.length < 6} loading={submitting} theme={theme} label='verify and continue'/>
             </View>
             <View style={styles.helpBox}>
                 <Text style={styles.helpText}>
-                    Didn't get it? Check your spam folder. The code expires in 10 minutes.
+                    Didn't get it? Check your spam folder. The code expires in 15 minutes.
                 </Text>
                 <View style={styles.helpLinks}>
-                    <Text style={styles.helpLink} onPress={handleResendCode}>resend code</Text>
+                    <Text style={styles.helpLink} onPress={async () => {
+                        setVerifyError(undefined); // an old "invalid code" no longer applies
+                        setResent(false);          // so a second resend shows the message again
+                        try {
+                            await resendVerification(email, api);
+                            setResent(true);
+                            setCode('');           // the old code won't work any more
+                        } catch (err) {
+                            setVerifyError(err instanceof Error ? err.message : 'Could not reach the server. Try again.');
+                        }
+                        
+                    }}>resend code</Text>
                     <Text style={styles.helpLink} onPress={() => router.back()}>wrong email?</Text>
                 </View>
+                {resent && (
+                    <Text style={styles.resentText}>New code sent to {email}. The old one no longer works.</Text>
+                )}
             </View>
             </ScrollableSection>
             <StripeBand ink={theme.ink} background={theme.card} style={{ position: 'absolute', left: 0, right: 0, bottom: 0}} />
@@ -77,8 +108,23 @@ const stylesGen = (theme: Theme) => StyleSheet.create({
         borderColor: theme.ink,
         backgroundColor: theme.card
     },
+     fieldError: {
+        fontFamily: fonts.label,
+        fontSize: 12,
+        letterSpacing: 1,
+        textTransform: 'uppercase',
+        color: theme.primaryText,
+        marginTop: 6,
+    },
     helpText: {
         fontFamily: fonts.body,
+        fontSize: 13,
+        lineHeight: 18,
+        color: theme.ink
+    },
+    // confirmation under the links after "resend code"
+    resentText: {
+        fontFamily: fonts.bodyBold,
         fontSize: 13,
         lineHeight: 18,
         color: theme.ink

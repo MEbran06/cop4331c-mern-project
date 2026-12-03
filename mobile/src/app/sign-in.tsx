@@ -4,7 +4,7 @@ import {ArrowButton, EyeButton} from '@/components/ThemedButton'
 import { DotGrid, CornerSquares,  StripeBand } from '@/components/decor';
 import { fonts, Theme } from '@/constants/theme';
 import { useSession } from '@/contexts/ctx';
-import { useRouter } from 'expo-router';
+import { ImperativeRouter, useRouter } from 'expo-router';
 import * as z from 'zod';
 import { useTheme } from '@/contexts/theme';
 import { ScrollableSection } from '@/components/ScrollableSection';
@@ -12,6 +12,7 @@ import { ThemedDisplayTitle, ThemedInputContainer, ThemedText, ThemedTextInput }
 import { PageContainer } from '@/components/PageContainer';
 import { ApiRequest } from '@events/api';
 import { useApi } from '@/hooks/useApi';
+import { resendVerification } from '@/utils/api';
 
 
 const loginFormSchema = z.object({
@@ -23,7 +24,8 @@ async function handleSubmit(
     data: {email: string,  password: string}, 
     setErrors: CallableFunction,
     SetLoginError: (val?:string)=>void,
-    api: ApiRequest): Promise<string> {
+    api: ApiRequest,
+    router: ImperativeRouter): Promise<string> {
     
     setErrors(undefined);
     SetLoginError(undefined);
@@ -37,6 +39,15 @@ async function handleSubmit(
     }
     
     const res = await api<{ token: string }>('auth/login', { method: 'POST', body: result.data });
+    if (res.status === 403) {
+        try {
+            await resendVerification(data.email, api);
+        } catch {
+            // go to verify anyway
+        }
+        router.push({ pathname: '/verify', params: { email: data.email } });
+        return '';
+    }
     if (!res.ok) {
         SetLoginError(res.error); 
         return '';
@@ -94,8 +105,10 @@ export default function SignIn() {
                 onPress={async () => {
                     setSubmitting(true);
                     try {
-                        const token = await handleSubmit({email, password}, setErrors, SetLoginError, api);
+                        const token = await handleSubmit({email, password}, setErrors, SetLoginError, api, router);
                         if (token) signIn(token);
+                    } catch (err) {
+                        SetLoginError(err instanceof Error ? err.message : 'Could not reach the server. Try again.');
                     } finally {
                         setSubmitting(false);   // always runs, even if the request throws
                     }

@@ -157,13 +157,48 @@ export async function getSurveyResults(eventId: string, api: ApiRequest): Promis
 }
 
 export async function requestPasswordReset(email: string, api: ApiRequest) {
-    const res = await api<{message: string; devResetToken?:string}>('auth/forgot-password', {method:'POST', body:{email}});
+    const res = await api<{message: string}>('auth/forgot-password', {method:'POST', body:{email}});
     if (!res.ok) throw new Error(res.error);
-    if (!res.data) throw new Error("request password reset failed");
-    return res.data;
 }
 
 export async function resetPassword(token: string, newPassword: string, api: ApiRequest) : Promise<void> {
     const res = await api('auth/reset-password', {method:'POST', body:{token, newPassword}});
+    if (!res.ok) throw new Error(res.error);
+}
+
+type UserData = {
+    role: "student"|"club",
+    name: string,
+    email: string,
+    password: string
+};
+
+export async function register(data: UserData, api: ApiRequest) {
+    const res = await api<{message: string}>('users', {method: "POST", body:data});
+    if (!res.ok) throw new Error(res.error);
+}
+
+export async function verifyEmail(email:string, code: string, api: ApiRequest) {
+    const res = await api<{token: string}>('auth/verify-email', {method: "POST", body:{email, code}});
+    if (!res.ok) throw new Error(res.error);
+    if (!res.data) throw new Error("No token received");
+    return res.data.token;
+}
+
+export async function resendVerification(email:string, api: ApiRequest) {
+    const res = await api('auth/resend-verification', {method: "POST", body:{email}});
+    if (!res.ok) throw new Error(res.error);
+
+}
+
+export async function verifyResetCode(email:string, code:string, api: ApiRequest) {
+    const res = await api<{resetToken: string}>('auth/verify-reset-code', {method: "POST", body:{email, code}});
+    if (!res.ok) throw new Error(res.error);
+    if (!res.data) throw new Error("No token received");
+    return res.data.resetToken;
+}
+
+export async function changePassword(currentPassword: string, newPassword: string, api: ApiRequest) {
+    const res = await api('users/password', {method: 'PATCH', body: {currentPassword, newPassword}});
     if (!res.ok) throw new Error(res.error);
 }

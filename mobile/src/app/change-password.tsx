@@ -1,7 +1,7 @@
 import { ButtonHeader } from "@/components/ButtonHeader";
 import { PageContainer } from "@/components/PageContainer";
 import { useRouter } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "@/contexts/theme";
 import { ScrollableSection } from "@/components/ScrollableSection";
 import { ThemedDisplayTitle, ThemedInputContainer, ThemedTextInput } from "@/components/ThemedInputs";
@@ -12,6 +12,7 @@ import * as z from 'zod';
 import { StripeBand } from "@/components/decor";
 import { ApiRequest } from "@events/api";
 import { useApi } from "@/hooks/useApi";
+import { changePassword } from "@/utils/api";
 
 const newPasswordSchema = z.object({
     oldPassword: z.string().min(1, 'Enter your current password'),
@@ -34,7 +35,7 @@ async function handleSubmit(
     }
     setErrors(undefined);
     
-    // TODO: replace with actual backend call
+    await changePassword(result.data.oldPassword, result.data.password, api);
     return true;
     
 }
@@ -92,8 +93,11 @@ export default function ChangePassword() {
                             try{
                                 const success = await handleSubmit({oldPassword,password, passwordConfirm},setErrors, api);
                                 if (success) {
+                                    Alert.alert('Password updated', 'Your new password is saved.');
                                     router.back();
                                 }
+                            } catch (err) {
+                                setErrors({ oldPassword: [err instanceof Error ? err.message : 'Could not reach the server. Try again.'] });
                             } finally {
                                 setSubmitting(false)
                             }
