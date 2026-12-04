@@ -75,7 +75,7 @@ export default function FollowingPage() {
                 <View style={{ borderWidth: theme.borderWidth, borderColor: theme.ink }}>
                     <SettingsRow theme={theme} icon="sun"
                         title="Display & accessibility"
-                        subtitle="Color theme, text size, fonts"
+                        subtitle="Color theme"
                         onPress={() => router.push('/preferences')}/>
                     <SettingsRow 
                         theme={theme} icon='lock'
