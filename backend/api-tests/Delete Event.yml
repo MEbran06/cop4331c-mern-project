@@ -1,0 +1,19 @@
+info:
+  name: Delete Event
+  type: http
+  seq: 35
+
+http:
+  method: DELETE
+  url: "{{baseURL}}/api/events/{{eventId}}"
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Delete Event", function () {
+          expect(res.getStatus()).to.equal(204);
+        });

@@ -1,0 +1,23 @@
+info:
+  name: Resend Verification
+  type: http
+  seq: 16
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/auth/resend-verification"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{studentEmail}}"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Resend Verification", function () {
+          expect(res.getStatus()).to.equal(204);
+        });

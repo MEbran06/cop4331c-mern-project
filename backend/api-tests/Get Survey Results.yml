@@ -1,0 +1,27 @@
+info:
+  name: Get Survey Results
+  type: http
+  seq: 33
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/events/{{eventId}}/survey/results"
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Get Survey Results", function () {
+          expect(res.getStatus()).to.equal(200);
+          const results = res.getBody();
+          expect(results.id).to.equal(bru.getVar("surveyId"));
+          expect(results.responseCount).to.equal(1);
+          expect(results.questions[0].answeredCount).to.equal(1);
+          expect(results.questions[0].options).to.deep.equal([
+            { label: "Workshop", count: 1 },
+            { label: "Discussion", count: 0 }
+          ]);
+        });

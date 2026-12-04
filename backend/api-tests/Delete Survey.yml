@@ -1,0 +1,19 @@
+info:
+  name: Delete Survey
+  type: http
+  seq: 34
+
+http:
+  method: DELETE
+  url: "{{baseURL}}/api/events/{{eventId}}/survey"
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Delete Survey", function () {
+          expect(res.getStatus()).to.equal(204);
+        });

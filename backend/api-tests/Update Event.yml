@@ -1,0 +1,32 @@
+info:
+  name: Update Event
+  type: http
+  seq: 23
+
+http:
+  method: PATCH
+  url: "{{baseURL}}/api/events/{{eventId}}"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Updated Bruno Event",
+        "startsAt": "{{eventStart}}",
+        "endsAt": "{{eventEnd}}",
+        "location": "Room 202",
+        "description": "Event created by the Bruno tests."
+      }
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Update Event", function () {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().id).to.equal(bru.getVar("eventId"));
+          expect(res.getBody().title).to.equal("Updated Bruno Event");
+          expect(res.getBody().location).to.equal("Room 202");
+        });
