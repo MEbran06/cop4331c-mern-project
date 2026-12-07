@@ -293,7 +293,6 @@ export function ThemedDisplayTitle({text, highlight, highlightedFirst=false, the
     }, [theme, fontSize]);
 
     if (editable) {
-        // textTransform doesn't apply to TextInput, so this shows what they actually typed
         return (
             <View style={{marginTop: spacing.gap}}>
                 <TextInput
@@ -328,6 +327,7 @@ const stylesGen = (theme: Theme, size: number = 60) => {
             color: theme.ink
         },
         displayInput: {
+            textTransform: 'none',
             borderWidth: theme.borderWidth,
             borderColor: theme.ink,
             backgroundColor: theme.paper,

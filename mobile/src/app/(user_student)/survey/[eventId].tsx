@@ -152,12 +152,12 @@ export default function Survey() {
                 <Text style={style.headerLabel} numberOfLines={1}>survey · {event.club.name}</Text>
             </ButtonHeader>
             <ScrollableSection>
-                <View>
+                <View style={{ paddingRight: 36 }}>
                     <View style={style.cornerSquare}/>
-                    <ThemedDisplayTitle fontSize={48} text="how was" highlight={`${event.title}?`} theme={theme}/>
+                    <ThemedDisplayTitle fontSize={40} text={event.survey.title} theme={theme}/>
                 </View>
                 <Text style={style.meta}>
-                    {questionCount} {questionCount === 1 ? 'question' : 'questions'} · about {minutes} {minutes === 1 ? 'minute' : 'minutes'} · {formatLongDate(event.startsAt)}
+                    {event.title} · {questionCount} {questionCount === 1 ? 'question' : 'questions'} · about {minutes} {minutes === 1 ? 'minute' : 'minutes'} · {formatLongDate(event.startsAt)}
                 </Text>
                 <View style={style.questions}>
                     {event.survey.questions.map((question, index) => (
