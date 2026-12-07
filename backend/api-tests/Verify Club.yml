@@ -19,9 +19,10 @@ runtime:
   scripts:
     - type: after-response
       code: |-
-        // Only the club's id is kept; {{token}} stays the student's
+        // Save a separate bearer token for club-only requests.
         if (res.getStatus() === 200) {
           bru.setVar("clubId", res.getBody().user.id);
+          bru.setVar("clubToken", res.getBody().token);
         }
     - type: tests
       code: |-
@@ -44,4 +45,4 @@ settings:
   maxRedirects: 5
 
 docs: |-
-  Verifies the club's email and saves {{clubId}}. It does not touch {{token}}.
+  Verifies the club's email and saves {{clubId}} and {{clubToken}}. It does not touch {{token}}.

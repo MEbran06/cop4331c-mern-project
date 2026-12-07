@@ -1,0 +1,25 @@
+info:
+  name: List Club Followers
+  type: http
+  seq: 21
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/clubs/{{clubId}}/followers?limit=1&skip=0"
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("List Club Followers", function () {
+          expect(res.getStatus()).to.equal(200);
+          const body = res.getBody();
+          expect(body.total).to.equal(1);
+          expect(body.followers).to.have.lengthOf(1);
+          expect(body.followers[0].id).to.equal(bru.getVar("userId"));
+          expect(body.followers[0]).to.not.have.property("email");
+          expect(Number.isFinite(Date.parse(body.followers[0].followedAt))).to.equal(true);
+        });

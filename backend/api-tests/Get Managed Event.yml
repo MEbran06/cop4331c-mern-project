@@ -1,0 +1,22 @@
+info:
+  name: Get Managed Event
+  type: http
+  seq: 25
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/events/{{eventId}}/manage"
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Get Managed Event", function () {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().id).to.equal(bru.getVar("eventId"));
+          expect(res.getBody().survey.id).to.equal(bru.getVar("surveyId"));
+          expect(res.getBody().survey.status).to.equal("draft");
+        });

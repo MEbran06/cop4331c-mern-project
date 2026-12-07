@@ -1,0 +1,23 @@
+info:
+  name: List Managed Events
+  type: http
+  seq: 29
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/clubs/{{clubId}}/managed-events?when=upcoming&limit=1&skip=0"
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("List Managed Events", function () {
+          expect(res.getStatus()).to.equal(200);
+          const body = res.getBody();
+          expect(body.total).to.equal(1);
+          expect(body.events).to.have.lengthOf(1);
+          expect(body.events[0].id).to.equal(bru.getVar("eventId"));
+        });

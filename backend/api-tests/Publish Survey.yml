@@ -1,0 +1,42 @@
+info:
+  name: Publish Survey
+  type: http
+  seq: 30
+
+http:
+  method: PATCH
+  url: "{{baseURL}}/api/events/{{eventId}}/survey"
+  body:
+    type: json
+    data: |-
+      {
+        "status": "open",
+        "title": "Event Feedback",
+        "questions": [
+          {
+            "text": "Which session helped?",
+            "type": "single_choice",
+            "options": [
+              "Workshop",
+              "Discussion"
+            ],
+            "required": true,
+            "id": "{{questionId}}"
+          }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Publish Survey", function () {
+          expect(res.getStatus()).to.equal(200);
+          const survey = res.getBody();
+          expect(survey.id).to.equal(bru.getVar("surveyId"));
+          expect(survey.status).to.equal("open");
+          expect(survey.questions[0].id).to.equal(bru.getVar("questionId"));
+        });

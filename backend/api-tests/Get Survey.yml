@@ -1,0 +1,23 @@
+info:
+  name: Get Survey
+  type: http
+  seq: 31
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/events/{{eventId}}/survey"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Get Survey", function () {
+          expect(res.getStatus()).to.equal(200);
+          const survey = res.getBody();
+          expect(survey.id).to.equal(bru.getVar("surveyId"));
+          expect(survey.status).to.equal("open");
+          expect(survey.completed).to.equal(false);
+        });

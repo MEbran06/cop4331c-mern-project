@@ -1,0 +1,44 @@
+info:
+  name: Create Event
+  type: http
+  seq: 22
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/events"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Bruno API Event",
+        "startsAt": "{{eventStart}}",
+        "endsAt": "{{eventEnd}}",
+        "location": "Room 101",
+        "description": "Event created by the Bruno tests."
+      }
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const hour = 60 * 60 * 1000;
+        bru.setVar("eventStart", new Date(Date.now() + hour).toISOString());
+        bru.setVar("eventEnd", new Date(Date.now() + 2 * hour).toISOString());
+    - type: after-response
+      code: |-
+        if (res.getStatus() === 201) {
+          bru.setVar("eventId", res.getBody().id);
+        }
+    - type: tests
+      code: |-
+        test("Create Event", function () {
+          expect(res.getStatus()).to.equal(201);
+          const event = res.getBody();
+          expect(event.id).to.be.a("string").and.not.be.empty;
+          expect(event.title).to.equal("Bruno API Event");
+          expect(event.club.id).to.equal(bru.getVar("clubId"));
+          expect(event.startsAt).to.equal(bru.getVar("eventStart"));
+        });

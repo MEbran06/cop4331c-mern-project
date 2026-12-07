@@ -1,0 +1,30 @@
+info:
+  name: Submit Survey Response
+  type: http
+  seq: 32
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/events/{{eventId}}/survey/responses"
+  body:
+    type: json
+    data: |-
+      {
+        "answers": [
+          {
+            "questionId": "{{questionId}}",
+            "value": "Workshop"
+          }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Submit Survey Response", function () {
+          expect(res.getStatus()).to.equal(204);
+        });

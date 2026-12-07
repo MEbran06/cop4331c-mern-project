@@ -1,0 +1,31 @@
+info:
+  name: Edit Club Profile
+  type: http
+  seq: 18
+
+http:
+  method: PATCH
+  url: "{{baseURL}}/api/users/profile"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "{{clubName}}",
+        "description": "Updated by Bruno.",
+        "email": "ignored@example.com"
+      }
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Edit Club Profile", function () {
+          expect(res.getStatus()).to.equal(200);
+          const club = res.getBody();
+          expect(club.id).to.equal(bru.getVar("clubId"));
+          expect(club.description).to.equal("Updated by Bruno.");
+          expect(club.email).to.equal(bru.getVar("clubEmail"));
+        });

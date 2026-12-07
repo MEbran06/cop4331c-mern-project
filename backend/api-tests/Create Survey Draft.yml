@@ -1,0 +1,46 @@
+info:
+  name: Create Survey Draft
+  type: http
+  seq: 24
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/events/{{eventId}}/survey"
+  body:
+    type: json
+    data: |-
+      {
+        "status": "draft",
+        "title": "",
+        "questions": [
+          {
+            "text": "",
+            "type": "single_choice",
+            "options": [],
+            "required": true
+          }
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{clubToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getStatus() === 201) {
+          bru.setVar("surveyId", res.getBody().id);
+          bru.setVar("questionId", res.getBody().questions[0].id);
+        }
+    - type: tests
+      code: |-
+        test("Create Survey Draft", function () {
+          expect(res.getStatus()).to.equal(201);
+          const survey = res.getBody();
+          expect(survey.status).to.equal("draft");
+          expect(survey.title).to.equal("");
+          expect(survey.questions).to.have.lengthOf(1);
+          expect(survey.questions[0].id).to.be.a("string");
+          expect(survey.responseCount).to.equal(0);
+        });

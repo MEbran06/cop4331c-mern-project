@@ -1,0 +1,25 @@
+info:
+  name: Get Club by ID
+  type: http
+  seq: 20
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/clubs/{{clubId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Get Club by ID", function () {
+          expect(res.getStatus()).to.equal(200);
+          const club = res.getBody();
+          expect(club.id).to.equal(bru.getVar("clubId"));
+          expect(club.description).to.equal("Updated by Bruno.");
+          expect(club.followers).to.equal(1);
+          expect(club.isFollowing).to.equal(true);
+          expect(club).to.not.have.property("passwordHash");
+        });
