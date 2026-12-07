@@ -39,13 +39,14 @@ export default function LoginPage() {
   return (
     <div style={styles.container}>
       <div style={styles.card}>
-        <div style={styles.badge}>WELCOME BACK!</div>
+        <h1 style={styles.badge}>WELCOME BACK!</h1>
         <p style={styles.subtitle}>Log in to see what your clubs are up to.</p>
         
         <form onSubmit={handleLogin} style={styles.form}>
           <div style={styles.inputGroup}>
-            <label style={styles.label}>EMAIL</label>
+            <label htmlFor="email" style={styles.label}>EMAIL</label>
             <input 
+              id="email"
               type="email" 
               value={email} 
               onChange={(e) => setEmail(e.target.value)} 
@@ -54,8 +55,9 @@ export default function LoginPage() {
             />
           </div>
           <div style={styles.inputGroup}>
-            <label style={styles.label}>PASSWORD</label>
+            <label htmlFor="password" style={styles.label}>PASSWORD</label>
             <input 
+              id="password"
               type="password" 
               value={password} 
               onChange={(e) => setPassword(e.target.value)} 
@@ -86,6 +88,7 @@ const styles = {
   },
   card: {
     backgroundColor: '#FFFFFF',
+    color: '#000000',
     border: '3px solid #000000',
     boxShadow: '6px 6px 0px #000000',
     width: '100%',
@@ -101,6 +104,7 @@ const styles = {
     padding: '0.5rem 1rem',
     display: 'inline-block',
     border: '2px solid #000000',
+    marginTop: 0,
     marginBottom: '1rem',
     letterSpacing: '1px'
   },
@@ -122,6 +126,7 @@ const styles = {
   label: {
     fontSize: '0.75rem',
     fontWeight: 'bold',
+    color: '#000000',
     letterSpacing: '0.5px'
   },
   input: {
@@ -129,7 +134,8 @@ const styles = {
     border: '2px solid #000000',
     fontSize: '1rem',
     outline: 'none',
-    backgroundColor: '#FAFAFA'
+    backgroundColor: '#FAFAFA',
+    color: '#000000',
   },
   button: {
     backgroundColor: '#FFCC00',
@@ -146,6 +152,7 @@ const styles = {
   footerText: {
     marginTop: '1.5rem',
     fontSize: '0.85rem',
+    color: '#000000',
     textAlign: 'center'
   },
   link: {

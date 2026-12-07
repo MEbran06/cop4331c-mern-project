@@ -7,12 +7,14 @@ import ErrorPage from './pages/ErrorPage';
 function App() {
   return (
     <Router>
-      <Routes>
-        <Route path="/" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/error" element={<ErrorPage />} />
-      </Routes>
+      <main>
+       <Routes>
+         <Route path="/" element={<LoginPage />} />
+         <Route path="/register" element={<RegisterPage />} />
+         <Route path="/dashboard" element={<DashboardPage />} />
+         <Route path="/error" element={<ErrorPage />} />
+       </Routes>
+      </main>
     </Router>
   );
 }
