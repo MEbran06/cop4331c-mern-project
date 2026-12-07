@@ -55,6 +55,7 @@ jobs:
     env:
       MONGODB_URI: mongodb://localhost:27017/clubevents-ci
       JWT_SECRET: ci-only-secret
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

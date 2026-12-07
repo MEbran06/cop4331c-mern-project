@@ -51,6 +51,7 @@ export const retroStyles: Record<string, CSSProperties> = {
     letterSpacing: '0.5px'
   },
   input: {
+    color: 'black',
     padding: '0.75rem',
     border: '2px solid #000000',
     fontSize: '1rem',

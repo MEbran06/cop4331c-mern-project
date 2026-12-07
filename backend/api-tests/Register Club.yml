@@ -1,7 +1,7 @@
 info:
   name: Register Club
   type: http
-  seq: 3
+  seq: 5
 
 http:
   method: POST
@@ -28,9 +28,9 @@ runtime:
         bru.setVar("clubName", `Test Club ${stamp}`);
     - type: after-response
       code: |-
-        // Only the club's id is kept; {{token}} stays the student's
+        // The emailed code is only exposed to tests (NODE_ENV=test)
         if (res.getStatus() === 201) {
-          bru.setVar("clubId", res.getBody().user.id);
+          bru.setVar("clubCode", res.getBody().devCode);
         }
     - type: tests
       code: |-
@@ -40,10 +40,13 @@ runtime:
           expect(res.getStatus()).to.equal(201);
         });
 
-        test("returns the new club with its description", function () {
-          expect(body.user.role).to.equal("club");
-          expect(body.user.name).to.equal(bru.getVar("clubName"));
-          expect(body.user.description).to.equal("A club made by the API tests.");
+        test("asks the club to verify its email", function () {
+          expect(body.message).to.be.a("string");
+          expect(body.devCode).to.match(/^\d{6}$/);
+        });
+
+        test("doesn't hand out a token before verification", function () {
+          expect(body).to.not.have.property("token");
         });
 
 settings:
@@ -53,4 +56,4 @@ settings:
   maxRedirects: 5
 
 docs: |-
-  Creates a club for the search and follow tests and saves {{clubId}}.
+  Creates a club for the search and follow tests and saves {{clubCode}} for Verify Club.

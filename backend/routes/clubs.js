@@ -12,6 +12,9 @@ router.param('clubId', validateObjectId);
 router.get('/', clubs.searchClubs);
 router.get('/:clubId', clubs.getClub);
 
+// GET /api/clubs/:clubId/followers - A club lists its own followers
+router.get('/:clubId/followers', clubs.getFollowers);
+
 // POST /api/clubs/:clubId/follow - Toggle follow/unfollow status for a club
 router.post('/:clubId/follow', clubs.toggleFollowClub);
 

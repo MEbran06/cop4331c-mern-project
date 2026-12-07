@@ -2,6 +2,8 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { createToken } = require('../middleware/auth');
 const { findAccountByEmail, toPublicUser } = require('../utils/accounts');
+const { issueCode, checkCode } = require('../utils/verificationCodes');
+const { sendEmail } = require('../utils/email');
 
 // SALT_ROUNDS and minimum length matching your other controllers
 const SALT_ROUNDS = 10;
@@ -32,6 +34,13 @@ exports.login = async (req, res, next) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
+    // 403, not 401: a 401 would sign the user out. Checked only after the
+    // password is right, so it doesn't reveal which emails are unverified.
+    // A missing field counts as verified (accounts created before this change).
+    if (found.account.verified === false) {
+      return res.status(403).json({ error: 'Verify your email before logging in.' });
+    }
+
     res.status(200).json({
       token: createToken(found.account, found.role),
       user: toPublicUser(found.account, found.role)
@@ -51,27 +60,51 @@ exports.forgotPassword = async (req, res, next) => {
     }
 
     const found = await findAccountByEmail(String(email));
-
-    // To prevent email enumeration attacks, always respond with success even if not found
-    if (!found) {
-      return res.status(200).json({ message: 'If that email exists, a password reset token has been generated.' });
+    let devCode;
+    if (found) {
+      const code = await issueCode(found.account.email, 'reset-password');
+      if (process.env.NODE_ENV === 'test') devCode = code;
+      // Not awaited, so response time doesn't reveal whether the email exists
+      sendEmail({
+        to: found.account.email,
+        subject: 'Your password reset code',
+        text: `Your password reset code is ${code}. It expires in 15 minutes.`
+      }).catch((err) => console.error('Failed to send reset email:', err));
     }
 
-    // Generate secure reset token
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes validity
+    const body = { message: 'If that email exists, a reset code has been sent.' };
+    // Lets the API tests complete the reset flow. Only sent when NODE_ENV is exactly 'test'.
+    if (devCode) body.devCode = devCode;
+    res.status(200).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
 
+// POST /api/auth/verify-reset-code
+// Body: { email, code }
+exports.verifyResetCode = async (req, res, next) => {
+  try {
+    const { email, code } = req.body || {};
+    if (!email || !code) {
+      return res.status(400).json({ error: 'email and code are required' });
+    }
+
+    const found = await findAccountByEmail(String(email));
+    const valid = await checkCode(String(email), 'reset-password', code);
+    if (!found || !valid) {
+      return res.status(400).json({ error: 'Invalid or expired code' });
+    }
+
+    // Same long token that /reset-password already accepts
+    const resetToken = crypto.randomBytes(32).toString('hex');
     resetTokens.set(resetToken, {
       email: found.account.email,
       role: found.role,
-      expiresAt
+      expiresAt: Date.now() + 15 * 60 * 1000
     });
 
-    // Returns devResetToken for Bruno API testing convenience
-    res.status(200).json({
-      message: 'Password reset token generated successfully',
-      devResetToken: resetToken
-    });
+    res.status(200).json({ resetToken });
   } catch (err) {
     next(err);
   }
@@ -110,6 +143,58 @@ exports.resetPassword = async (req, res, next) => {
     resetTokens.delete(String(token));
 
     res.status(200).json({ message: 'Password has been successfully reset. You can now log in.' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/verify-email
+// Body: { email, code }
+exports.verifyEmail = async (req, res, next) => {
+  try {
+    const { email, code } = req.body || {};
+    if (!email || !code) {
+      return res.status(400).json({ error: 'email and code are required' });
+    }
+
+    const found = await findAccountByEmail(String(email));
+    const valid = await checkCode(String(email), 'verify-email', code);
+    if (!found || !valid) {
+      return res.status(400).json({ error: 'Invalid or expired code' });
+    }
+
+    found.account.verified = true;
+    await found.account.save();
+
+    res.status(200).json({
+      token: createToken(found.account, found.role),
+      user: toPublicUser(found.account, found.role)
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/resend-verification
+// Body: { email }
+exports.resendVerification = async (req, res, next) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) {
+      return res.status(400).json({ error: 'email is required' });
+    }
+
+    const found = await findAccountByEmail(String(email));
+    if (found && found.account.verified === false) {
+      const code = await issueCode(found.account.email, 'verify-email');
+      sendEmail({
+        to: found.account.email,
+        subject: 'Verify your email',
+        text: `Your verification code is ${code}. It expires in 15 minutes.`
+      }).catch((err) => console.error('Failed to send verification email:', err));
+    }
+
+    res.status(204).end(); // same answer whether or not the email exists
   } catch (err) {
     next(err);
   }
