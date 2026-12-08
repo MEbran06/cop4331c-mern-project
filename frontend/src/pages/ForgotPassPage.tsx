@@ -5,7 +5,7 @@ import { retroStyles as styles } from "../utils/retroStyles";
 
 type Step = "request" | "verify" | "reset";
 
-export default function ForgotPasswordPage() {
+export default function ForgotPassPage() {
   const navigate = useNavigate();
 
   const [step, setStep] = useState<Step>("request");
