@@ -4,6 +4,7 @@ import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import ErrorPage from './pages/ErrorPage';
 import VerifyPage from './pages/VerifyPage';
+import Forgot from './pages/ForgotPassPage';
 function App() {
   return (
     <Router>
