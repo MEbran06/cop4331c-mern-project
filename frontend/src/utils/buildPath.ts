@@ -6,11 +6,11 @@
 //                    so the built app just asks for /api/... wherever it runs.
 // Vite only exposes environment variables that start with VITE_ to browser code.
 export function buildPath(route: string): string {
-  // ?? (not ||) so that an empty value stays empty instead of falling back
-  const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5000";
+  const defaultBase = import.meta.env.PROD ? "" : "http://localhost:5000";
+  const baseUrl = import.meta.env.VITE_API_BASE_URL ?? defaultBase;
 
   const cleanBase = baseUrl.replace(/\/$/, "");
   const cleanRoute = route.replace(/^\//, "");
 
-  return `${cleanBase}/${cleanRoute}`;
+  return cleanBase ? `${cleanBase}/${cleanRoute}` : `/${cleanRoute}`;
 }
