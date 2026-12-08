@@ -55,7 +55,7 @@ export default function LoginForm() {
     }
 
     saveSession({ token: res.data.token, id: userId, role });
-    navigate(role === "club" ? "/club-dashboard" : "/dashboard");
+    navigate(role === "club" ? "/club-dashboard" : "/user-dashboard");
   }
 
   return (
