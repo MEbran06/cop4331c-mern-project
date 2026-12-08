@@ -11,8 +11,8 @@ function App() {
         <Routes>
           <Route path="/" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/verify-email" element={<VerifyEmailPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/verify-email" element={<VerificationPage/>} />
+          <Route path="/forgot-password" element={<ForgotPassPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
          </Routes>
       </main>
