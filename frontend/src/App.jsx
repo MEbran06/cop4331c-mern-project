@@ -1,7 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
-import DashboardPage from './pages/DashboardPage';
 import ErrorPage from './pages/ErrorPage';
 import VerifyPage from './pages/VerifyPage';
 import ForgotPassPage from './pages/ForgotPassPage';
