@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { retroStyles as styles } from '../utils/retroStyles';
 
 export default function RegisterPage() {
   const [name, setName] = useState('');
@@ -11,8 +12,8 @@ export default function RegisterPage() {
 
   const handleRegister = async (e) => {
     e.preventDefault();
-    const API_URL = window.location.hostname === 'localhost' 
-      ? 'http://localhost:5000/api/users' 
+    const API_URL = window.location.hostname === 'localhost'
+      ? 'http://localhost:5000/api/users'
       : '/api/users';
 
     try {
@@ -39,7 +40,7 @@ export default function RegisterPage() {
     <div style={styles.container}>
       <div style={styles.card}>
         <div style={styles.badge}>CREATE YOUR ACCOUNT</div>
-        
+
         <form onSubmit={handleRegister} style={styles.form}>
           <div style={styles.inputGroup}>
             <label style={styles.label}>FULL NAME</label>
@@ -74,80 +75,3 @@ export default function RegisterPage() {
     </div>
   );
 }
-
-const styles = {
-  container: {
-    backgroundColor:'#D1D1D1',
-    minHeight:'100vh',
-    display:'flex',
-    justifyContent:'center',
-    alignItems:'center',
-    fontFamily:'-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    padding:'1rem'
-  },
-  card: {
-    backgroundColor:'#FFFFFF',
-    border:'3px solid #000000',
-    boxShadow:'6px 6px 0px #000000',
-    width:'100%',
-    maxWidth:'420px',
-    padding:'2rem',
-    boxSizing:'border-box'
-  },
-  badge: {
-    backgroundColor:'#FFCC00',
-    color:'#000000',
-    fontWeight:'900',
-    fontSize:'1.3rem',
-    padding:'0.5rem 1rem',
-    display:'inline-block',
-    border:'2px solid #000000',
-    marginBottom:'1.5rem',
-    letterSpacing:'1px'
-  },
-  form: {
-    display:'flex',
-    flexDirection:'column',
-    gap:'1rem'
-  },
-  inputGroup: {
-    display:'flex',
-    flexDirection:'column',
-    gap:'0.3rem'
-  },
-  label: {
-    fontSize:'0.75rem',
-    fontWeight:'bold',
-    letterSpacing:'0.5px'
-  },
-  input: {
-    padding:'0.7rem',
-    border:'2px solid #000000',
-    fontSize:'0.95rem',
-    outline:'none',
-    backgroundColor:'#FAFAFA',
-    color:'#000000',
-  },
-  button: {
-    backgroundColor:'#FFCC00',
-    color:'#000000',
-    fontWeight:'900',
-    padding:'0.9rem',
-    border:'2px solid #000000',
-    cursor:'pointer',
-    boxShadow:'3px 3px 0px #000000',
-    marginTop:'0.8rem',
-    fontSize:'1rem',
-    letterSpacing:'1px'
-  },
-  footerText: {
-    marginTop:'1.2rem',
-    fontSize:'0.85rem',
-    textAlign:'center'
-  },
-  link: {
-    color:'#000000',
-    fontWeight:'bold',
-    textDecoration:'underline'
-  }
-};
