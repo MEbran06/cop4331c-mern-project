@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { apiFetch } from "../utils/api";
-import { startSession, type AuthResponse } from "../utils/session";
+import { saveSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
 
 interface VerifyApiResponse {
@@ -33,7 +33,7 @@ export default function VerifyPage() {
     setErrorMsg("");
     setStatusMsg("");
 
-    const res = await apiFetch<AuthResponse>("api/auth/verify-email", {
+    const res = await apiFetch<VerifyApiResponse>("api/auth/verify-email", {
       method: "POST",
       body: { email: email.trim(), code: code.trim() },
     });
@@ -45,8 +45,16 @@ export default function VerifyPage() {
       return;
     }
 
-    startSession(res.data);
-    navigate(role === "club" ? "/club-dashboard" : "/user-dashboard");
+    const userId = String(res.data?.user?.id ?? res.data?.user?._id ?? "");
+    const role = res.data?.user?.role === "club" ? "club" : "student";
+
+    if (!res.data?.token || !userId) {
+      setErrorMsg("Verification succeeded, but session data was incomplete.");
+      return;
+    }
+
+    saveSession({ token: res.data.token, id: userId, role });
+    navigate(role === "club" ? "/club-dashboard" : "/user-dashboard", { replace: true });
   }
 
   async function handleResend() {
@@ -79,14 +87,14 @@ export default function VerifyPage() {
       <div style={styles.card}>
         <h1 style={styles.badge}>VERIFY YOUR EMAIL</h1>
         <p style={styles.subtitle}>
-          Enter the 6-digit verification code sent to your inbox.
+          Enter the verification code sent to your inbox.
         </p>
 
         {statusMsg && (
           <div
             role="status"
             aria-live="polite"
-            style={{ ...styles.banner, backgroundColor: "#E6F4EA" }}
+            style={{ ...styles.banner, backgroundColor: "#E6F4EA", width: "100%" }}
           >
             {statusMsg}
           </div>
@@ -96,7 +104,7 @@ export default function VerifyPage() {
           <div
             role="alert"
             aria-live="polite"
-            style={{ ...styles.banner, backgroundColor: "#FCE8E6" }}
+            style={{ ...styles.banner, backgroundColor: "#FCE8E6", width: "100%" }}
           >
             {errorMsg}
           </div>
