@@ -12,12 +12,14 @@ export const retroStyles: Record<string, CSSProperties> = {
   },
   card: {
     backgroundColor: '#FFFFFF',
+    color: '#000000',
     border: '3px solid #000000',
     boxShadow: '6px 6px 0px #000000',
     width: '100%',
     maxWidth: '400px',
     padding: '2rem',
-    boxSizing: 'border-box'
+    boxSizing: 'border-box',
+    marginTop: 0
   },
   badge: {
     backgroundColor: '#FFCC00',
@@ -46,12 +48,13 @@ export const retroStyles: Record<string, CSSProperties> = {
     gap: '0.4rem'
   },
   label: {
+    color: '#000000',
     fontSize: '0.75rem',
     fontWeight: 'bold',
     letterSpacing: '0.5px'
   },
   input: {
-    color: 'black',
+    color: '#000000',
     padding: '0.75rem',
     border: '2px solid #000000',
     fontSize: '1rem',
