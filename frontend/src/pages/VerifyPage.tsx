@@ -4,6 +4,15 @@ import { apiFetch } from "../utils/api";
 import { startSession, type AuthResponse } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
 
+interface VerifyApiResponse {
+  token: string;
+  user: {
+    id?: string;
+    _id?: string;
+    role?: string;
+  };
+}
+
 export default function VerifyPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -37,7 +46,7 @@ export default function VerifyPage() {
     }
 
     startSession(res.data);
-    navigate("/dashboard");
+    navigate(role === "club" ? "/club-dashboard" : "/user-dashboard");
   }
 
   async function handleResend() {
