@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
-import { retroStyles as baseStyles } from "../utils/retroStyles";
+import { retroStyles as styles} from "../utils/retroStyles";
 
 interface EventItem {
   id: string;
