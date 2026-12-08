@@ -112,6 +112,15 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
     navigate("/");
   }
 
+  function handleStartsAtChange(nextStart: string) {
+    setStartsAtInput((prevStart) => {
+      if (!endsAtInput || endsAtInput === prevStart) {
+        setEndsAtInput(nextStart);
+      }
+      return nextStart;
+    });
+  }
+
   async function loadFeedEvents() {
     if (!session) {
       navigate("/");
@@ -534,8 +543,8 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
     }
 
     setProfile(res.data);
-    setEditClubName(res.data.user?.name ?? "");
-    setEditClubDesc(res.data.user?.description ?? "");
+    setEditClubName(String(res.data?.user?.name ?? ""));
+    setEditClubDesc(String(res.data?.user?.description ?? ""));
     if (mode === "club") {
       void loadFollowers();
     }
@@ -611,18 +620,25 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
   const followedClubs = useMemo(() => clubs.filter((c) => c.isFollowing), [clubs]);
 
   const filteredEvents = useMemo(() => {
-    const term = searchQuery.trim().toLowerCase();
+    const term = String(searchQuery ?? "").trim().toLowerCase();
+    const filterName = String(activeClubFilter?.name ?? "").toLowerCase();
+
     return events.filter((ev) => {
+      const title = String(ev?.title ?? "");
+      const clubName = String(ev?.clubName ?? "");
+      const location = String(ev?.location ?? "");
+      const evClubId = String(ev?.clubId ?? "");
+
       const matchesClub =
         !activeClubFilter ||
-        (activeClubFilter.id && ev.clubId === activeClubFilter.id) ||
-        ev.clubName.toLowerCase() === activeClubFilter.name.toLowerCase();
+        (Boolean(activeClubFilter.id) && evClubId === activeClubFilter.id) ||
+        (Boolean(filterName) && clubName.toLowerCase() === filterName);
 
       const matchesQuery =
         !term ||
-        ev.title.toLowerCase().includes(term) ||
-        ev.clubName.toLowerCase().includes(term) ||
-        ev.location.toLowerCase().includes(term);
+        title.toLowerCase().includes(term) ||
+        clubName.toLowerCase().includes(term) ||
+        location.toLowerCase().includes(term);
 
       return matchesClub && matchesQuery;
     });
@@ -634,12 +650,12 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
     <div style={styles.pageContainer}>
       <header style={layout.header}>
         <div>
-          <h1 style={styles.badge}>{heading}</h1>
+          <h1 style={styles.badge}>{String(heading ?? "DASHBOARD")}</h1>
           <p style={styles.subtitle}>
-            Signed in as <strong>{mode.toUpperCase()}</strong>
+            Signed in as <strong>{String(mode ?? "user").toUpperCase()}</strong>
           </p>
         </div>
-        <button type="button" onClick={handleLogout} style={styles.buttonDark}>
+        <button type="button" onClick={handleLogout} style={layout.uniformBtn}>
           LOG OUT
         </button>
       </header>
@@ -656,7 +672,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                 setActiveTab(tab);
               }}
               style={{
-                ...(active ? styles.button : styles.buttonLight),
+                ...(active ? layout.uniformBtn : layout.uniformBtnLight),
                 flex: 1,
                 textTransform: "uppercase",
               }}
@@ -704,7 +720,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           }}
                           style={{
                             ...layout.storyPill,
-                            ...(isSelected ? styles.button : styles.buttonLight),
+                            ...(isSelected ? layout.uniformBtn : layout.uniformBtnLight),
                           }}
                         >
                           {club.name}
@@ -726,14 +742,14 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                     <button
                       type="button"
                       onClick={() => void handleToggleFollow(inspectedFeedClub.id)}
-                      style={inspectedFeedClub.isFollowing ? styles.buttonDark : styles.button}
+                      style={inspectedFeedClub.isFollowing ? layout.uniformBtnLight : layout.uniformBtn}
                     >
                       {inspectedFeedClub.isFollowing ? "UNFOLLOW" : "FOLLOW"}
                     </button>
                     <button
                       type="button"
                       onClick={() => setInspectedFeedClub(null)}
-                      style={styles.buttonLight}
+                      style={layout.uniformBtnLight}
                     >
                       CLOSE CLUB INFO
                     </button>
@@ -751,7 +767,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
               <p style={{ margin: "0 0 1rem 0" }}>
                 Create events and manage each event&apos;s survey and responses below.
               </p>
-              <button type="button" onClick={openCreateEventForm} style={styles.buttonLight}>
+              <button type="button" onClick={openCreateEventForm} style={layout.uniformBtnLight}>
                 + CREATE NEW EVENT
               </button>
             </div>
@@ -773,16 +789,20 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                   />
                 </label>
 
+                <div style={layout.spacer} />
+
                 <label style={{ ...styles.label, width: "100%" }}>
                   STARTS AT
                   <input
                     type="datetime-local"
                     value={startsAtInput}
-                    onChange={(e) => setStartsAtInput(e.target.value)}
+                    onChange={(e) => handleStartsAtChange(e.target.value)}
                     required
                     style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
                   />
                 </label>
+
+                <div style={layout.spacer} />
 
                 <label style={{ ...styles.label, width: "100%" }}>
                   ENDS AT
@@ -795,6 +815,8 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                   />
                 </label>
 
+                <div style={layout.spacer} />
+
                 <label style={{ ...styles.label, width: "100%" }}>
                   LOCATION
                   <input
@@ -804,6 +826,8 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                     style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
                   />
                 </label>
+
+                <div style={layout.spacer} />
 
                 <label style={{ ...styles.label, width: "100%" }}>
                   DESCRIPTION
@@ -817,7 +841,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
               </div>
 
               <div style={layout.row}>
-                <button type="submit" disabled={savingEvent} style={styles.button}>
+                <button type="submit" disabled={savingEvent} style={layout.uniformBtn}>
                   {savingEvent ? "SAVING..." : editingEventId ? "SAVE CHANGES" : "PUBLISH EVENT"}
                 </button>
                 <button
@@ -826,7 +850,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                     setShowEventForm(false);
                     setEditingEventId(null);
                   }}
-                  style={styles.buttonLight}
+                  style={layout.uniformBtnLight}
                 >
                   CANCEL
                 </button>
@@ -842,14 +866,14 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                   <button
                     type="button"
                     onClick={() => void openEventSurveyPanel(activeSurveyEvent, "edit")}
-                    style={surveyMode === "edit" ? styles.button : styles.buttonLight}
+                    style={surveyMode === "edit" ? layout.uniformBtn : layout.uniformBtnLight}
                   >
                     {existingSurvey?.status === "draft" ? "EDIT DRAFT" : "SURVEY SETUP"}
                   </button>
                   <button
                     type="button"
                     onClick={() => void openEventSurveyPanel(activeSurveyEvent, "results")}
-                    style={surveyMode === "results" ? styles.button : styles.buttonLight}
+                    style={surveyMode === "results" ? layout.uniformBtn : layout.uniformBtnLight}
                   >
                     VIEW RESPONSES
                   </button>
@@ -899,7 +923,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                                 onClick={() =>
                                   setDraftQuestions((prev) => prev.filter((_, i) => i !== idx))
                                 }
-                                style={{ ...styles.buttonLight, padding: "0.35rem 0.65rem", fontSize: "0.75rem" }}
+                                style={layout.uniformBtnLight}
                               >
                                 REMOVE
                               </button>
@@ -952,6 +976,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                             )}
 
                             <label style={{ ...styles.subtitle, color: "#000000" }}>
+                              {`Required `}
                               <input
                                 type="checkbox"
                                 checked={q.required}
@@ -962,8 +987,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                                     )
                                   )
                                 }
-                              />{" "}
-                              Required
+                              />
                             </label>
                           </div>
                         </div>
@@ -978,7 +1002,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                               { text: "", type: "text", optionsText: "", required: false },
                             ])
                           }
-                          style={styles.buttonLight}
+                          style={layout.uniformBtnLight}
                         >
                           + ADD QUESTION
                         </button>
@@ -986,7 +1010,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           type="button"
                           disabled={savingSurvey}
                           onClick={() => void handleSaveSurvey("draft")}
-                          style={styles.buttonLight}
+                          style={layout.uniformBtnLight}
                         >
                           {savingSurvey ? "SAVING..." : "SAVE DRAFT"}
                         </button>
@@ -994,7 +1018,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           type="button"
                           disabled={savingSurvey}
                           onClick={() => void handleSaveSurvey("open")}
-                          style={styles.button}
+                          style={layout.uniformBtn}
                         >
                           {savingSurvey ? "PUBLISHING..." : "PUBLISH SURVEY"}
                         </button>
@@ -1012,7 +1036,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           type="button"
                           disabled={savingSurvey}
                           onClick={() => void handleCloseSurvey()}
-                          style={styles.buttonDark}
+                          style={layout.uniformBtn}
                         >
                           {savingSurvey ? "CLOSING..." : "CLOSE SURVEY"}
                         </button>
@@ -1028,7 +1052,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                             type="button"
                             disabled={savingSurvey}
                             onClick={() => void handleCloseSurvey()}
-                            style={styles.buttonDark}
+                            style={layout.uniformBtn}
                           >
                             {savingSurvey ? "CLOSING..." : "CLOSE SURVEY"}
                           </button>
@@ -1085,7 +1109,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                 <button
                   type="button"
                   onClick={() => setActiveSurveyEvent(null)}
-                  style={styles.buttonLight}
+                  style={layout.uniformBtnLight}
                 >
                   CLOSE SURVEY PANEL
                 </button>
@@ -1198,7 +1222,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           {q.type === "single_choice" &&
                             q.options.map((opt) => (
                               <label key={opt} style={{ ...styles.subtitle, color: "#000000" }}>
-                                {opt}{" "}
+                                {`${opt} `}
                                 <input
                                   type="radio"
                                   name={`q-${q.id}`}
@@ -1213,7 +1237,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                               const selectedList = Array.isArray(currentVal) ? currentVal : [];
                               return (
                                 <label key={opt} style={{ ...styles.subtitle, color: "#000000" }}>
-                                  {opt}{" "}
+                                  {`${opt} `}
                                   <input
                                     type="checkbox"
                                     checked={selectedList.includes(opt)}
@@ -1226,7 +1250,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                       );
                     })}
                   </div>
-                  <button type="submit" disabled={submittingSurvey} style={styles.button}>
+                  <button type="submit" disabled={submittingSurvey} style={layout.uniformBtn}>
                     {submittingSurvey ? "SUBMITTING..." : "SUBMIT SURVEY"}
                   </button>
                 </form>
@@ -1242,7 +1266,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                     setSurvey(null);
                     setSurveyThankYou("");
                   }}
-                  style={styles.buttonLight}
+                  style={layout.uniformBtnLight}
                 >
                   CLOSE DETAILS
                 </button>
@@ -1291,7 +1315,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                         <button
                           type="button"
                           onClick={() => void handleOpenEventDetails(event)}
-                          style={{ ...styles.button, flex: 1 }}
+                          style={{ ...layout.uniformBtn, flex: 1 }}
                         >
                           VIEW DETAILS &amp; SURVEY →
                         </button>
@@ -1300,14 +1324,14 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           <button
                             type="button"
                             onClick={() => void openEventSurveyPanel(event, "edit")}
-                            style={styles.button}
+                            style={styles.buttonDark}
                           >
                             ADD / EDIT SURVEY
                           </button>
                           <button
                             type="button"
                             onClick={() => void openEventSurveyPanel(event, "results")}
-                            style={styles.buttonLight}
+                            style={layout.uniformBtnLight}
                           >
                             VIEW RESPONSES
                           </button>
@@ -1321,7 +1345,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           <button
                             type="button"
                             onClick={() => void handleDeleteEvent(event.id)}
-                            style={styles.buttonLight}
+                            style={layout.uniformBtnLight}
                           >
                             DELETE
                           </button>
@@ -1354,7 +1378,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                 onChange={(e) => setClubSearch(e.target.value)}
                 style={{ ...styles.input, flex: 1 }}
               />
-              <button type="submit" style={styles.button}>
+              <button type="submit" style={layout.uniformBtn}>
                 SEARCH
               </button>
             </div>
@@ -1395,7 +1419,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                 <button
                   type="button"
                   onClick={() => setInspectedClub(null)}
-                  style={styles.buttonLight}
+                  style={layout.uniformBtnLight}
                 >
                   CLOSE CLUB
                 </button>
@@ -1428,14 +1452,14 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                       <button
                         type="button"
                         onClick={() => void handleOpenClub(club)}
-                        style={styles.buttonLight}
+                        style={layout.uniformBtnLight}
                       >
                         VIEW EVENTS
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleToggleFollow(club.id)}
-                        style={club.isFollowing ? styles.buttonDark : styles.button}
+                        style={club.isFollowing ? layout.uniformBtnLight : layout.uniformBtn}
                       >
                         {club.isFollowing ? "UNFOLLOW" : "FOLLOW"}
                       </button>
@@ -1464,9 +1488,10 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                       Followers: {profile?.followerCount ?? followers.length} | Events:{" "}
                       {profile?.eventCount ?? events.length}
                     </p>
+                    <div style={layout.spacer} />
                     <form
                       onSubmit={handleUpdateClubProfile}
-                      style={{ ...styles.form, width: "100%", marginTop: "0.75rem" }}
+                      style={{ ...styles.form, width: "100%", alignItems: "flex-end" }}
                     >
                       <label style={{ ...styles.label, width: "100%" }}>
                         CLUB NAME
@@ -1478,6 +1503,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
                         />
                       </label>
+                      <div style={layout.spacer} />
                       <label style={{ ...styles.label, width: "100%" }}>
                         CLUB DESCRIPTION
                         <textarea
@@ -1487,14 +1513,15 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                           style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
                         />
                       </label>
-                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                        <button type="submit" disabled={savingProfile} style={styles.button}>
-                          {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
-                        </button>
-                      </div>
+                      <div style={layout.spacer} />
+                      <button type="submit" disabled={savingProfile} style={layout.uniformBtn}>
+                        {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
+                      </button>
                     </form>
 
-                    <div style={{ width: "100%", marginTop: "1.25rem" }}>
+                    <div style={layout.spacer} />
+
+                    <div style={{ width: "100%", textAlign: "right" }}>
                       <h3 style={{ ...styles.title, textAlign: "left" }}>
                         FOLLOWERS ({followers.length})
                       </h3>
@@ -1539,6 +1566,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                     style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
                   />
                 </label>
+                <div style={layout.spacer} />
                 <label style={{ ...styles.label, width: "100%" }}>
                   NEW PASSWORD (MIN 8 CHARACTERS)
                   <input
@@ -1550,6 +1578,7 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                     style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
                   />
                 </label>
+                <div style={layout.spacer} />
                 <label style={{ ...styles.label, width: "100%" }}>
                   CONFIRM NEW PASSWORD
                   <input
@@ -1562,11 +1591,12 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
                   />
                 </label>
               </div>
+              <div style={layout.spacer} />
               <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
-                <button type="button" onClick={handleLogout} style={styles.buttonDark}>
+                <button type="button" onClick={handleLogout} style={layout.uniformBtnLight}>
                   LOG OUT
                 </button>
-                <button type="submit" disabled={changingPassword} style={styles.button}>
+                <button type="submit" disabled={changingPassword} style={layout.uniformBtn}>
                   {changingPassword ? "UPDATING..." : "UPDATE PASSWORD"}
                 </button>
               </div>
@@ -1577,6 +1607,17 @@ export default function DashboardShell({ mode, heading }: DashboardShellProps) {
     </div>
   );
 }
+
+const baseUniformBtn: CSSProperties = {
+  ...styles.button,
+  minHeight: "42px",
+  padding: "0.55rem 1rem",
+  fontSize: "0.875rem",
+  lineHeight: 1.2,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
 
 const layout: Record<string, CSSProperties> = {
   header: {
@@ -1593,6 +1634,11 @@ const layout: Record<string, CSSProperties> = {
     gap: "0.5rem",
     marginBottom: "1.25rem",
   },
+  uniformBtn: baseUniformBtn,
+  uniformBtnLight: {
+    ...baseUniformBtn,
+    ...styles.buttonLight,
+  },
   storyStrip: {
     display: "flex",
     gap: "0.6rem",
@@ -1601,10 +1647,10 @@ const layout: Record<string, CSSProperties> = {
     paddingBottom: "0.25rem",
   },
   storyPill: {
-    ...styles.buttonLight,
     whiteSpace: "nowrap",
     borderRadius: "999px",
-    padding: "0.45rem 0.9rem",
+    minHeight: "36px",
+    padding: "0.4rem 0.9rem",
     fontSize: "0.8rem",
   },
   filterRow: {
@@ -1625,7 +1671,11 @@ const layout: Record<string, CSSProperties> = {
     flexDirection: "column",
     alignItems: "flex-end",
     textAlign: "right",
-    gap: "0.75rem",
+    gap: "0.5rem",
+    width: "100%",
+  },
+  spacer: {
+    height: "0.5rem",
     width: "100%",
   },
   grid: {
@@ -1652,5 +1702,6 @@ const layout: Record<string, CSSProperties> = {
     display: "flex",
     gap: "0.5rem",
     flexWrap: "wrap",
+    alignItems: "center",
   },
 };
