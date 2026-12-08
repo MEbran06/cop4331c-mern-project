@@ -11,10 +11,10 @@ function App() {
         <Routes>
           <Route path="/" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/error" element={<ErrorPage />} />
-          <Route path="/*" element={<Navigate to="/" replace />} />
-        </Routes>
+         </Routes>
       </main>
     </Router>
   );

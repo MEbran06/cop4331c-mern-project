@@ -1,5 +1,3 @@
-// The logged-in user, saved in the browser's localStorage so it survives
-// page reloads. The token proves to the API who the user is.
 export interface Session {
   token: string;
   id: string;
@@ -30,14 +28,17 @@ export function clearSession(): void {
 export interface AuthResponse {
   token: string;
   user: {
+    id?: string;
+    _id?: string;
     role: string;
   };
 }
 
 export function startSession(data: AuthResponse): void {
+  const id = data.user.id ?? data.user._id ?? "";
   saveSession({
     token: data.token,
+    id,
     role: data.user.role,
   });
 }
-

@@ -31,6 +31,12 @@ export default function LoginForm() {
       // LoginForm.tsx
       // from demo
       if (!response.ok) {
+        // log in but not verified
+        // forces verification
+        if (response.status === 403) {
+          navigate("/verify-email", { state: { email: email.trim() } });
+          return;
+        }
         setMessage(response.error ?? "Invalid credentials");
       } else {
         startSession(response.data);
@@ -87,14 +93,17 @@ export default function LoginForm() {
           </button>
 
         </form>
-        
         <p style={styles.footerText}>
-          Need an account? 
+          <Link to="/forgot-password" style={styles.link}>
+            FORGOT PASSWORD?
+          </Link>
           <br />
+          <br />
+          Need an account?{" "}
           <Link to="/register" style={styles.link}>
             CREATE ACCOUNT
           </Link>
-        </p>
+        </p>        
 
         {/*Feedback Message */}
         <span
