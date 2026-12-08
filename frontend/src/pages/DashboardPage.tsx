@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
-import { retroStyles as styles} from "../utils/retroStyles";
+import { retroStyles as styles } from "../utils/retroStyles";
 
 interface EventItem {
   id: string;
@@ -14,14 +14,14 @@ interface EventItem {
   clubName: string;
 }
 
-interface ManagedEventsPayload {
+interface ManagedEventsResponse {
   events?: unknown[];
   total?: number;
 }
 
 function toDisplayEvent(raw: unknown): EventItem {
-  const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const clubObj = (item.club && typeof item.club === "object" ? item.club : {}) as Record<string, unknown>;
+  const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const clubObj = item.club && typeof item.club === "object" ? (item.club as Record<string, unknown>) : {};
 
   return {
     id: String(item.id ?? item._id ?? ""),
@@ -70,7 +70,7 @@ export default function DashboardPage() {
   const [statusMsg, setStatusMsg] = useState("");
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
 
-  // Create / Edit modal/form state for clubs
+  // Create / Edit event form state for clubs
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -84,19 +84,13 @@ export default function DashboardPage() {
     setLoading(true);
     setErrorMsg("");
 
-    if (!session?.token) {
+    if (!session) {
       navigate("/");
       return;
     }
 
     if (userRole === "club") {
-      if (!userId) {
-        setErrorMsg("Missing club session ID. Please log in again.");
-        setLoading(false);
-        return;
-      }
-
-      const res = await apiFetch<ManagedEventsPayload | unknown[]>(
+      const res = await apiFetch<ManagedEventsResponse | unknown[]>(
         `api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=20&skip=0`
       );
       if (!res.ok) {
@@ -129,7 +123,7 @@ export default function DashboardPage() {
   useEffect(() => {
     void loadEvents();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userRole, userId]);
+  }, [userId, userRole]);
 
   function handleLogout() {
     clearSession();
@@ -224,43 +218,54 @@ export default function DashboardPage() {
   }
 
   return (
-    <div style={styles.container}>
-      <div style={styles.header}>
+    <div style={styles.pageContainer}>
+      <div style={layout.header}>
         <h1 style={styles.badge}>WHAT&apos;S HAPPENING</h1>
-        <button type="button" onClick={handleLogout} style={styles.logoutBtn}>
+        <button type="button" onClick={handleLogout} style={styles.buttonDark}>
           LOG OUT
         </button>
       </div>
 
       {statusMsg && (
-        <div role="status" aria-live="polite" style={styles.statusBanner}>
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ ...styles.banner, backgroundColor: "#E6F4EA" }}
+        >
           {statusMsg}
         </div>
       )}
 
       {errorMsg && (
-        <div role="alert" aria-live="polite" style={styles.errorBanner}>
+        <div
+          role="alert"
+          aria-live="polite"
+          style={{ ...styles.banner, backgroundColor: "#FCE8E6" }}
+        >
           {errorMsg}
         </div>
       )}
 
       {userRole === "club" && (
-        <div style={styles.adminPanel}>
-          <h2 style={styles.adminTitle}>CLUB MANAGEMENT</h2>
+        <div style={{ ...styles.darkPanel, marginBottom: "1.5rem" }}>
+          <h2 style={{ ...styles.title, color: "#FFCC00", marginBottom: "0.5rem" }}>
+            CLUB MANAGEMENT
+          </h2>
           <p style={{ margin: "0 0 1rem 0" }}>
             Create, edit, or remove upcoming events for your club.
           </p>
-          <button type="button" onClick={openCreateForm} style={styles.createBtn}>
+          <button type="button" onClick={openCreateForm} style={styles.buttonLight}>
             + CREATE NEW EVENT
           </button>
         </div>
       )}
 
       {showForm && userRole === "club" && (
-        <form onSubmit={handleSaveEvent} style={styles.formCard}>
-          <h2 style={styles.cardTitle}>
-            {editingId ? "EDIT EVENT" : "CREATE NEW EVENT"}
-          </h2>
+        <form
+          onSubmit={handleSaveEvent}
+          style={{ ...styles.panel, ...layout.formCard }}
+        >
+          <h2 style={styles.title}>{editingId ? "EDIT EVENT" : "CREATE NEW EVENT"}</h2>
 
           <label style={styles.label}>
             TITLE
@@ -269,7 +274,7 @@ export default function DashboardPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
-              style={baseStyles.input}
+              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
           </label>
 
@@ -280,7 +285,7 @@ export default function DashboardPage() {
               value={startsAtInput}
               onChange={(e) => setStartsAtInput(e.target.value)}
               required
-              style={baseStyles.input}
+              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
           </label>
 
@@ -291,7 +296,7 @@ export default function DashboardPage() {
               value={endsAtInput}
               onChange={(e) => setEndsAtInput(e.target.value)}
               required
-              style={baseStyles.input}
+              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
           </label>
 
@@ -301,7 +306,7 @@ export default function DashboardPage() {
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              style={baseStyles.input}
+              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
           </label>
 
@@ -311,12 +316,12 @@ export default function DashboardPage() {
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              style={baseStyles.input}
+              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
           </label>
 
-          <div style={styles.actionRow}>
-            <button type="submit" disabled={submitting} style={baseStyles.button}>
+          <div style={layout.row}>
+            <button type="submit" disabled={submitting} style={styles.button}>
               {submitting ? "SAVING..." : editingId ? "SAVE CHANGES" : "PUBLISH EVENT"}
             </button>
             <button
@@ -325,7 +330,7 @@ export default function DashboardPage() {
                 setShowForm(false);
                 setEditingId(null);
               }}
-              style={styles.secondaryBtn}
+              style={styles.buttonLight}
             >
               CANCEL
             </button>
@@ -334,12 +339,12 @@ export default function DashboardPage() {
       )}
 
       {selectedEvent && (
-        <div style={styles.detailCard}>
-          <h2 style={styles.cardTitle}>{selectedEvent.title}</h2>
-          <p style={styles.cardSubtitle}>Hosted by: {selectedEvent.clubName}</p>
-          <p style={styles.cardSubtitle}>When: {formatDateParts(selectedEvent.startsAt).full}</p>
+        <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
+          <h2 style={styles.title}>{selectedEvent.title}</h2>
+          <p style={styles.subtitle}>Hosted by: {selectedEvent.clubName}</p>
+          <p style={styles.subtitle}>When: {formatDateParts(selectedEvent.startsAt).full}</p>
           {selectedEvent.location && (
-            <p style={styles.cardSubtitle}>Location: {selectedEvent.location}</p>
+            <p style={styles.subtitle}>Location: {selectedEvent.location}</p>
           )}
           <p style={{ margin: "0.75rem 0 1rem 0", color: "#000000" }}>
             {selectedEvent.description || "No description provided."}
@@ -347,21 +352,21 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => setSelectedEvent(null)}
-            style={styles.secondaryBtn}
+            style={styles.buttonLight}
           >
             CLOSE DETAILS
           </button>
         </div>
       )}
 
-      <div style={styles.grid}>
+      <div style={layout.grid}>
         {loading ? (
-          <div style={styles.card}>
-            <div style={styles.cardBody}>Loading events...</div>
+          <div style={styles.panel}>
+            <div style={layout.cardBody}>Loading events...</div>
           </div>
         ) : events.length === 0 ? (
-          <div style={styles.card}>
-            <div style={styles.cardBody}>
+          <div style={styles.panel}>
+            <div style={layout.cardBody}>
               {userRole === "club"
                 ? "No upcoming events yet. Click '+ CREATE NEW EVENT' to add one."
                 : "No upcoming events in your feed yet. Follow clubs to see their events."}
@@ -371,29 +376,33 @@ export default function DashboardPage() {
           events.map((event) => {
             const dateParts = formatDateParts(event.startsAt);
             return (
-              <div key={event.id} style={styles.card}>
+              <div key={event.id} style={styles.panel}>
                 <div style={styles.cardHeaderYellow}>UPCOMING EVENT</div>
 
-                <div style={styles.cardBody}>
-                  <div style={styles.dateBlock}>
-                    <span style={styles.dateNumber}>{dateParts.day}</span>
-                    <span style={styles.dateMonth}>{dateParts.month}</span>
+                <div style={layout.cardBody}>
+                  <div style={layout.dateBlock}>
+                    <span style={{ fontSize: "2rem", fontWeight: 900, lineHeight: 1 }}>
+                      {dateParts.day}
+                    </span>
+                    <span style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
+                      {dateParts.month}
+                    </span>
                   </div>
 
-                  <div style={styles.eventInfo}>
-                    <h3 style={styles.cardTitle}>{event.title}</h3>
-                    <p style={styles.cardSubtitle}>Hosted by: {event.clubName}</p>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                    <h3 style={styles.title}>{event.title}</h3>
+                    <p style={styles.subtitle}>Hosted by: {event.clubName}</p>
                     {event.location && (
-                      <p style={styles.cardSubtitle}>Location: {event.location}</p>
+                      <p style={styles.subtitle}>Location: {event.location}</p>
                     )}
                   </div>
                 </div>
 
-                <div style={styles.cardFooter}>
+                <div style={{ padding: "0 1rem 1rem 1rem", ...layout.row }}>
                   <button
                     type="button"
                     onClick={() => setSelectedEvent(event)}
-                    style={{ ...baseStyles.button, flex: 1, marginTop: 0 }}
+                    style={{ ...styles.button, flex: 1 }}
                   >
                     VIEW DETAILS →
                   </button>
@@ -403,14 +412,14 @@ export default function DashboardPage() {
                       <button
                         type="button"
                         onClick={() => openEditForm(event)}
-                        style={styles.editBtn}
+                        style={styles.buttonDark}
                       >
                         EDIT EVENT
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteEvent(event.id)}
-                        style={styles.deleteBtn}
+                        style={styles.buttonLight}
                       >
                         DELETE
                       </button>
@@ -425,7 +434,8 @@ export default function DashboardPage() {
     </div>
   );
 }
-const layout: Record<string, React.CSSProperties> = {
+
+const layout: Record<string, CSSProperties> = {
   header: {
     ...styles.sectionWidth,
     display: "flex",
@@ -433,6 +443,13 @@ const layout: Record<string, React.CSSProperties> = {
     alignItems: "flex-start",
     gap: "1rem",
     marginBottom: "1.5rem",
+  },
+  formCard: {
+    padding: "1.5rem",
+    marginBottom: "1.5rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.9rem",
   },
   grid: {
     ...styles.sectionWidth,
@@ -460,3 +477,4 @@ const layout: Record<string, React.CSSProperties> = {
     flexWrap: "wrap",
   },
 };
+
