@@ -5,30 +5,46 @@ import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
 import {
   formatDateParts,
+  toDatetimeLocalValue,
   toDisplayClub,
   toDisplayEvent,
   toDisplaySurvey,
   type ClubItem,
   type DashboardTab,
   type EventItem,
+  type FollowerItem,
   type ProfileData,
+  type QuestionType,
   type SurveyData,
+  type SurveyResultsData,
 } from "../utils/dashboardHelpers";
 
 export interface DashboardShellProps {
-  heading?: string;
+  mode: "student" | "club";
+  heading: string;
 }
 
-export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: DashboardShellProps) {
+interface DraftQuestion {
+  id?: string;
+  text: string;
+  type: QuestionType;
+  optionsText: string;
+  required: boolean;
+}
+
+export default function DashboardShell({ mode, heading }: DashboardShellProps) {
   const navigate = useNavigate();
   const session = getSession();
   const userId = session?.id ?? "";
+
+  const availableTabs: DashboardTab[] =
+    mode === "club" ? ["feed", "profile"] : ["feed", "following", "profile"];
 
   const [activeTab, setActiveTab] = useState<DashboardTab>("feed");
   const [errorMsg, setErrorMsg] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
 
-  // Events & search
+  // Feed & search state
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -36,14 +52,36 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
   const [activeClubFilter, setActiveClubFilter] = useState<ClubItem | null>(null);
   const [inspectedFeedClub, setInspectedFeedClub] = useState<ClubItem | null>(null);
 
-  // Student survey state
+  // Student survey response state
   const [survey, setSurvey] = useState<SurveyData | null>(null);
   const [loadingSurvey, setLoadingSurvey] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [surveyThankYou, setSurveyThankYou] = useState("");
   const [submittingSurvey, setSubmittingSurvey] = useState(false);
 
-  // Clubs & following state
+  // Club event form state
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [eventTitle, setEventTitle] = useState("");
+  const [startsAtInput, setStartsAtInput] = useState("");
+  const [endsAtInput, setEndsAtInput] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
+  const [eventDescription, setEventDescription] = useState("");
+  const [savingEvent, setSavingEvent] = useState(false);
+
+  // Club per-event survey builder & responses state
+  const [activeSurveyEvent, setActiveSurveyEvent] = useState<EventItem | null>(null);
+  const [surveyMode, setSurveyMode] = useState<"edit" | "results">("edit");
+  const [existingSurvey, setExistingSurvey] = useState<SurveyData | null>(null);
+  const [surveyTitle, setSurveyTitle] = useState("");
+  const [draftQuestions, setDraftQuestions] = useState<DraftQuestion[]>([
+    { text: "", type: "text", optionsText: "", required: true },
+  ]);
+  const [surveyResults, setSurveyResults] = useState<SurveyResultsData | null>(null);
+  const [loadingSurveyPanel, setLoadingSurveyPanel] = useState(false);
+  const [savingSurvey, setSavingSurvey] = useState(false);
+
+  // Clubs & Following tab state
   const [clubs, setClubs] = useState<ClubItem[]>([]);
   const [clubSearch, setClubSearch] = useState("");
   const [loadingClubs, setLoadingClubs] = useState(false);
@@ -54,11 +92,15 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
   // Profile & password state
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
+  const [editClubName, setEditClubName] = useState("");
+  const [editClubDesc, setEditClubDesc] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [followers, setFollowers] = useState<FollowerItem[]>([]);
+  const [loadingFollowers, setLoadingFollowers] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
-
 
   function clearBanners() {
     setErrorMsg("");
@@ -77,6 +119,25 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
     }
     setLoadingEvents(true);
     setErrorMsg("");
+
+    if (mode === "club") {
+      const res = await apiFetch<{ events?: unknown[] } | unknown[]>(
+        `api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=20&skip=0`
+      );
+      setLoadingEvents(false);
+      if (!res.ok) {
+        setErrorMsg(res.error ?? "Failed to load managed events.");
+        return;
+      }
+      const list = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray(res.data?.events)
+          ? res.data.events
+          : [];
+      const fallbackName = profile?.user?.name || "Your Club";
+      setEvents(list.map((ev) => toDisplayEvent(ev, fallbackName)));
+      return;
+    }
 
     const res = await apiFetch<unknown[]>("api/events/feed");
     setLoadingEvents(false);
@@ -119,13 +180,13 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
       setErrorMsg(res.error ?? "Failed to load club events.");
       return;
     }
-    setClubEvents(
-      (Array.isArray(res.data) ? res.data : []).map((ev) => toDisplayEvent(ev, club.name))
-    );
+    setClubEvents((Array.isArray(res.data) ? res.data : []).map((ev) => toDisplayEvent(ev, club.name)));
   }
 
   async function handleToggleFollow(clubId: string) {
+    if (mode !== "student") return;
     clearBanners();
+
     const res = await apiFetch<{ clubId: string; isFollowing: boolean; followerCount: number }>(
       `api/clubs/${encodeURIComponent(clubId)}/follow`,
       { method: "POST" }
@@ -142,6 +203,7 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
           : c
       )
     );
+
     if (inspectedClub?.id === clubId) {
       setInspectedClub((prev) =>
         prev
@@ -149,6 +211,23 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
           : null
       );
     }
+
+    if (inspectedFeedClub?.id === clubId) {
+      if (!res.data.isFollowing) {
+        setInspectedFeedClub(null);
+      } else {
+        setInspectedFeedClub((prev) =>
+          prev
+            ? { ...prev, isFollowing: res.data.isFollowing, followerCount: res.data.followerCount }
+            : null
+        );
+      }
+    }
+
+    if (!res.data.isFollowing && activeClubFilter?.id === clubId) {
+      setActiveClubFilter(null);
+    }
+
     setStatusMsg(res.data.isFollowing ? "Followed club." : "Unfollowed club.");
     void loadFeedEvents();
   }
@@ -158,8 +237,10 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
     setSurvey(null);
     setAnswers({});
     setSurveyThankYou("");
-    setLoadingSurvey(true);
 
+    if (mode !== "student") return;
+
+    setLoadingSurvey(true);
     const res = await apiFetch<unknown>(`api/events/${encodeURIComponent(event.id)}/survey`);
     setLoadingSurvey(false);
     if (res.ok && res.data) {
@@ -200,13 +281,10 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
     setSubmittingSurvey(true);
     setErrorMsg("");
 
-    const res = await apiFetch<null>(
-      `api/events/${encodeURIComponent(selectedEvent.id)}/survey/responses`,
-      {
-        method: "POST",
-        body: { answers: payloadAnswers },
-      }
-    );
+    const res = await apiFetch<null>(`api/events/${encodeURIComponent(selectedEvent.id)}/survey/responses`, {
+      method: "POST",
+      body: { answers: payloadAnswers },
+    });
 
     setSubmittingSurvey(false);
     if (!res.ok) {
@@ -216,6 +294,227 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
 
     setSurveyThankYou("Thank you! Your response has been submitted.");
     setAnswers({});
+  }
+
+  function openCreateEventForm() {
+    clearBanners();
+    setActiveSurveyEvent(null);
+    setEditingEventId(null);
+    setEventTitle("");
+    setStartsAtInput("");
+    setEndsAtInput("");
+    setEventLocation("");
+    setEventDescription("");
+    setShowEventForm(true);
+  }
+
+  function openEditEventForm(event: EventItem) {
+    clearBanners();
+    setActiveSurveyEvent(null);
+    setEditingEventId(event.id);
+    setEventTitle(event.title);
+    setStartsAtInput(toDatetimeLocalValue(event.startsAt));
+    setEndsAtInput(toDatetimeLocalValue(event.endsAt));
+    setEventLocation(event.location);
+    setEventDescription(event.description);
+    setShowEventForm(true);
+  }
+
+  async function handleSaveEvent(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    clearBanners();
+    setSavingEvent(true);
+
+    const start = new Date(startsAtInput);
+    const end = new Date(endsAtInput);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      setErrorMsg("Please provide valid start and end timestamps.");
+      setSavingEvent(false);
+      return;
+    }
+
+    const body = {
+      title: eventTitle.trim(),
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+      location: eventLocation.trim(),
+      description: eventDescription.trim(),
+    };
+
+    const route = editingEventId ? `api/events/${encodeURIComponent(editingEventId)}` : "api/events";
+    const method = editingEventId ? "PATCH" : "POST";
+
+    const res = await apiFetch<unknown>(route, { method, body });
+    setSavingEvent(false);
+
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Could not save event.");
+      return;
+    }
+
+    setShowEventForm(false);
+    setEditingEventId(null);
+    setStatusMsg(editingEventId ? "Event updated." : "Event created.");
+    await loadFeedEvents();
+  }
+
+  async function handleDeleteEvent(eventId: string) {
+    clearBanners();
+    const res = await apiFetch<null>(`api/events/${encodeURIComponent(eventId)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Could not delete event.");
+      return;
+    }
+    if (selectedEvent?.id === eventId) setSelectedEvent(null);
+    if (activeSurveyEvent?.id === eventId) setActiveSurveyEvent(null);
+    setStatusMsg("Event deleted.");
+    await loadFeedEvents();
+  }
+
+  async function fetchSurveyResults(eventId: string) {
+    const res = await apiFetch<SurveyResultsData>(
+      `api/events/${encodeURIComponent(eventId)}/survey/results`
+    );
+    if (res.ok && res.data) {
+      setSurveyResults(res.data);
+    } else {
+      setSurveyResults(null);
+    }
+  }
+
+  async function openEventSurveyPanel(event: EventItem, panelMode: "edit" | "results") {
+    clearBanners();
+    setShowEventForm(false);
+    setActiveSurveyEvent(event);
+    setSurveyMode(panelMode);
+    setExistingSurvey(null);
+    setSurveyResults(null);
+    setLoadingSurveyPanel(true);
+
+    const surveyRes = await apiFetch<unknown>(`api/events/${encodeURIComponent(event.id)}/survey`);
+    if (surveyRes.ok && surveyRes.data) {
+      const parsed = toDisplaySurvey(surveyRes.data);
+      setExistingSurvey(parsed);
+      if (parsed) {
+        setSurveyTitle(parsed.title);
+        setDraftQuestions(
+          parsed.questions.length > 0
+            ? parsed.questions.map((q) => ({
+                id: q.id,
+                text: q.text,
+                type: q.type,
+                optionsText: q.options.join(", "),
+                required: q.required,
+              }))
+            : [{ text: "", type: "text", optionsText: "", required: true }]
+        );
+        if (panelMode === "results" || parsed.status === "open" || parsed.status === "closed") {
+          await fetchSurveyResults(event.id);
+        }
+      }
+    } else {
+      setSurveyTitle("");
+      setDraftQuestions([{ text: "", type: "text", optionsText: "", required: true }]);
+      if (panelMode === "results") {
+        await fetchSurveyResults(event.id);
+      }
+    }
+
+    setLoadingSurveyPanel(false);
+  }
+
+  async function handleSaveSurvey(targetStatus: "draft" | "open") {
+    if (!activeSurveyEvent) return;
+    if (!surveyTitle.trim()) {
+      setErrorMsg("Survey title is required.");
+      return;
+    }
+
+    const questions = draftQuestions.map((q) => ({
+      ...(q.id ? { id: q.id } : {}),
+      text: q.text.trim(),
+      type: q.type,
+      options:
+        q.type === "text"
+          ? []
+          : q.optionsText
+              .split(",")
+              .map((opt) => opt.trim())
+              .filter(Boolean),
+      required: q.required,
+    }));
+
+    setSavingSurvey(true);
+    clearBanners();
+
+    const isUpdatingDraft = existingSurvey?.status === "draft";
+    const res = await apiFetch<unknown>(
+      `api/events/${encodeURIComponent(activeSurveyEvent.id)}/survey`,
+      {
+        method: isUpdatingDraft ? "PATCH" : "POST",
+        body: {
+          status: targetStatus,
+          title: surveyTitle.trim(),
+          questions,
+        },
+      }
+    );
+
+    setSavingSurvey(false);
+
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Could not save survey.");
+      return;
+    }
+
+    setExistingSurvey(toDisplaySurvey(res.data));
+    setStatusMsg(
+      targetStatus === "open"
+        ? "Survey published and open for responses."
+        : "Survey saved as draft."
+    );
+    if (targetStatus === "open") {
+      await fetchSurveyResults(activeSurveyEvent.id);
+    }
+  }
+
+  async function handleCloseSurvey() {
+    if (!activeSurveyEvent) return;
+    setSavingSurvey(true);
+    clearBanners();
+
+    const res = await apiFetch<unknown>(
+      `api/events/${encodeURIComponent(activeSurveyEvent.id)}/survey`,
+      {
+        method: "PATCH",
+        body: { status: "closed" },
+      }
+    );
+
+    setSavingSurvey(false);
+
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Could not close survey.");
+      return;
+    }
+
+    setExistingSurvey(toDisplaySurvey(res.data));
+    setStatusMsg("Survey closed.");
+    await fetchSurveyResults(activeSurveyEvent.id);
+  }
+
+  async function loadFollowers() {
+    if (mode !== "club" || !userId) return;
+    setLoadingFollowers(true);
+    const res = await apiFetch<{ followers?: FollowerItem[] }>(
+      `api/clubs/${encodeURIComponent(userId)}/followers?limit=50&skip=0`
+    );
+    setLoadingFollowers(false);
+    if (res.ok && Array.isArray(res.data?.followers)) {
+      setFollowers(res.data.followers);
+    }
   }
 
   async function loadProfile() {
@@ -233,7 +532,37 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
       setErrorMsg(res.error ?? "Failed to load profile.");
       return;
     }
+
     setProfile(res.data);
+    setEditClubName(res.data.user?.name ?? "");
+    setEditClubDesc(res.data.user?.description ?? "");
+    if (mode === "club") {
+      void loadFollowers();
+    }
+  }
+
+  async function handleUpdateClubProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    clearBanners();
+    setSavingProfile(true);
+
+    const res = await apiFetch<unknown>("api/users/profile", {
+      method: "PATCH",
+      body: {
+        name: editClubName.trim(),
+        description: editClubDesc.trim(),
+      },
+    });
+
+    setSavingProfile(false);
+
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Could not update club profile.");
+      return;
+    }
+
+    setStatusMsg("Club profile updated.");
+    await loadProfile();
   }
 
   async function handleChangePassword(e: FormEvent<HTMLFormElement>) {
@@ -270,40 +599,44 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
     }
     if (activeTab === "feed") {
       void loadFeedEvents();
-      if (clubs.length === 0) void loadClubs("");
-    } else if (activeTab === "following") {
+      if (mode === "student" && clubs.length === 0) void loadClubs("");
+    } else if (activeTab === "following" && mode === "student") {
       void loadClubs(clubSearch);
     } else if (activeTab === "profile") {
       void loadProfile();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, userId]);
+  }, [activeTab, userId, mode]);
 
   const followedClubs = useMemo(() => clubs.filter((c) => c.isFollowing), [clubs]);
 
   const filteredEvents = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
     return events.filter((ev) => {
-    const matchesClub =
-      !activeClubFilter ||
-      (activeClubFilter.id && ev.clubId === activeClubFilter.id) ||
-      ev.clubName.toLowerCase() === activeClubFilter.name.toLowerCase();
+      const matchesClub =
+        !activeClubFilter ||
+        (activeClubFilter.id && ev.clubId === activeClubFilter.id) ||
+        ev.clubName.toLowerCase() === activeClubFilter.name.toLowerCase();
 
-    const matchesQuery =
-      !term ||
-      ev.title.toLowerCase().includes(term) ||
-      ev.clubName.toLowerCase().includes(term) ||
-      ev.location.toLowerCase().includes(term);
+      const matchesQuery =
+        !term ||
+        ev.title.toLowerCase().includes(term) ||
+        ev.clubName.toLowerCase().includes(term) ||
+        ev.location.toLowerCase().includes(term);
 
-    return matchesClub && matchesQuery;
-  });
-}, [events, activeClubFilter, searchQuery]);  return (
+      return matchesClub && matchesQuery;
+    });
+  }, [events, activeClubFilter, searchQuery]);
+
+  const canEditSurvey = !existingSurvey || existingSurvey.status === "draft";
+
+  return (
     <div style={styles.pageContainer}>
       <header style={layout.header}>
         <div>
           <h1 style={styles.badge}>{heading}</h1>
           <p style={styles.subtitle}>
-            Signed in as <strong>STUDENT</strong>
+            Signed in as <strong>{mode.toUpperCase()}</strong>
           </p>
         </div>
         <button type="button" onClick={handleLogout} style={styles.buttonDark}>
@@ -312,7 +645,7 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
       </header>
 
       <nav aria-label="Dashboard tabs" style={layout.navBar}>
-        {(["feed", "following", "profile"] as DashboardTab[]).map((tab) => {
+        {availableTabs.map((tab) => {
           const active = activeTab === tab;
           return (
             <button
@@ -349,31 +682,418 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
       {/* ==================== FEED TAB ==================== */}
       {activeTab === "feed" && (
         <section style={styles.sectionWidth}>
-          <div style={{ ...styles.panel, padding: "0.75rem 1rem", marginBottom: "1rem" }}>
-            <div style={styles.label}>FOLLOWED CLUBS</div>
-            {followedClubs.length === 0 ? (
-              <p style={{ ...styles.subtitle, marginTop: "0.4rem" }}>
-                No followed clubs yet. Visit Following to discover clubs.
-              </p>
-            ) : (
-              <div style={layout.storyStrip}>
-                {followedClubs.map((club) => (
-                  <button
-                    key={club.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab("following");
-                      void handleOpenClub(club);
-                    }}
-                    style={layout.storyPill}
-                  >
-                    {club.name}
-                  </button>
-                ))}
+          {mode === "student" && (
+            <>
+              <div style={{ ...styles.panel, padding: "0.75rem 1rem", marginBottom: "1rem" }}>
+                <div style={styles.label}>FOLLOWED CLUBS</div>
+                {followedClubs.length === 0 ? (
+                  <p style={{ ...styles.subtitle, marginTop: "0.4rem" }}>
+                    No followed clubs yet. Visit Following to discover clubs.
+                  </p>
+                ) : (
+                  <div style={layout.storyStrip}>
+                    {followedClubs.map((club) => {
+                      const isSelected = activeClubFilter?.id === club.id;
+                      return (
+                        <button
+                          key={club.id}
+                          type="button"
+                          onClick={() => {
+                            setInspectedFeedClub(club);
+                            setActiveClubFilter(club);
+                          }}
+                          style={{
+                            ...layout.storyPill,
+                            ...(isSelected ? styles.button : styles.buttonLight),
+                          }}
+                        >
+                          {club.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
+              {inspectedFeedClub && (
+                <div style={{ ...styles.panel, padding: "1.25rem", marginBottom: "1rem" }}>
+                  <h2 style={styles.title}>{inspectedFeedClub.name}</h2>
+                  <p style={styles.subtitle}>Followers: {inspectedFeedClub.followerCount}</p>
+                  <p style={{ margin: "0.5rem 0 1rem 0", color: "#000000" }}>
+                    {inspectedFeedClub.description || "No club description provided."}
+                  </p>
+                  <div style={layout.row}>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleFollow(inspectedFeedClub.id)}
+                      style={inspectedFeedClub.isFollowing ? styles.buttonDark : styles.button}
+                    >
+                      {inspectedFeedClub.isFollowing ? "UNFOLLOW" : "FOLLOW"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectedFeedClub(null)}
+                      style={styles.buttonLight}
+                    >
+                      CLOSE CLUB INFO
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {mode === "club" && (
+            <div style={{ ...styles.darkPanel, marginBottom: "1rem" }}>
+              <h2 style={{ ...styles.title, color: "#FFCC00", marginBottom: "0.5rem" }}>
+                CLUB MANAGEMENT
+              </h2>
+              <p style={{ margin: "0 0 1rem 0" }}>
+                Create events and manage each event&apos;s survey and responses below.
+              </p>
+              <button type="button" onClick={openCreateEventForm} style={styles.buttonLight}>
+                + CREATE NEW EVENT
+              </button>
+            </div>
+          )}
+
+          {mode === "club" && showEventForm && (
+            <form onSubmit={handleSaveEvent} style={{ ...styles.panel, ...layout.formCard }}>
+              <h2 style={styles.title}>{editingEventId ? "EDIT EVENT" : "CREATE NEW EVENT"}</h2>
+
+              <div style={layout.rightAlignedBlock}>
+                <label style={{ ...styles.label, width: "100%" }}>
+                  TITLE
+                  <input
+                    type="text"
+                    value={eventTitle}
+                    onChange={(e) => setEventTitle(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
+                </label>
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  STARTS AT
+                  <input
+                    type="datetime-local"
+                    value={startsAtInput}
+                    onChange={(e) => setStartsAtInput(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
+                  />
+                </label>
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  ENDS AT
+                  <input
+                    type="datetime-local"
+                    value={endsAtInput}
+                    onChange={(e) => setEndsAtInput(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
+                  />
+                </label>
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  LOCATION
+                  <input
+                    type="text"
+                    value={eventLocation}
+                    onChange={(e) => setEventLocation(e.target.value)}
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
+                </label>
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  DESCRIPTION
+                  <textarea
+                    rows={3}
+                    value={eventDescription}
+                    onChange={(e) => setEventDescription(e.target.value)}
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
+                </label>
+              </div>
+
+              <div style={layout.row}>
+                <button type="submit" disabled={savingEvent} style={styles.button}>
+                  {savingEvent ? "SAVING..." : editingEventId ? "SAVE CHANGES" : "PUBLISH EVENT"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEventForm(false);
+                    setEditingEventId(null);
+                  }}
+                  style={styles.buttonLight}
+                >
+                  CANCEL
+                </button>
+              </div>
+            </form>
+          )}
+
+          {mode === "club" && activeSurveyEvent && (
+            <div style={{ ...styles.panel, ...layout.formCard }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                <h2 style={styles.title}>SURVEY: {activeSurveyEvent.title}</h2>
+                <div style={layout.row}>
+                  <button
+                    type="button"
+                    onClick={() => void openEventSurveyPanel(activeSurveyEvent, "edit")}
+                    style={surveyMode === "edit" ? styles.button : styles.buttonLight}
+                  >
+                    {existingSurvey?.status === "draft" ? "EDIT DRAFT" : "SURVEY SETUP"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openEventSurveyPanel(activeSurveyEvent, "results")}
+                    style={surveyMode === "results" ? styles.button : styles.buttonLight}
+                  >
+                    VIEW RESPONSES
+                  </button>
+                </div>
+              </div>
+
+              {loadingSurveyPanel ? (
+                <p style={styles.subtitle}>Loading survey...</p>
+              ) : (
+                <>
+                  <p style={{ ...styles.subtitle, textAlign: "right" }}>
+                    Status:{" "}
+                    <strong>{existingSurvey ? existingSurvey.status.toUpperCase() : "NO SURVEY YET"}</strong>
+                  </p>
+
+                  {surveyMode === "edit" && canEditSurvey && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                      <div style={layout.rightAlignedBlock}>
+                        <label style={{ ...styles.label, width: "100%" }}>
+                          SURVEY TITLE
+                          <input
+                            type="text"
+                            value={surveyTitle}
+                            onChange={(e) => setSurveyTitle(e.target.value)}
+                            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                          />
+                        </label>
+                      </div>
+
+                      {draftQuestions.map((q, idx) => (
+                        <div
+                          key={q.id ?? idx}
+                          style={{
+                            border: "2px solid #000000",
+                            padding: "0.75rem",
+                            backgroundColor: "#FAFAFA",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "0.5rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span style={styles.label}>QUESTION {idx + 1}</span>
+                            {draftQuestions.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftQuestions((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                style={{ ...styles.buttonLight, padding: "0.35rem 0.65rem", fontSize: "0.75rem" }}
+                              >
+                                REMOVE
+                              </button>
+                            )}
+                          </div>
+
+                          <div style={layout.rightAlignedBlock}>
+                            <input
+                              type="text"
+                              placeholder="Question text..."
+                              value={q.text}
+                              onChange={(e) =>
+                                setDraftQuestions((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item))
+                                )
+                              }
+                              style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                            />
+
+                            <select
+                              value={q.type}
+                              onChange={(e) =>
+                                setDraftQuestions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, type: e.target.value as QuestionType } : item
+                                  )
+                                )
+                              }
+                              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
+                            >
+                              <option value="text">Text</option>
+                              <option value="single_choice">Single Choice</option>
+                              <option value="multiple_choice">Multiple Choice</option>
+                            </select>
+
+                            {q.type !== "text" && (
+                              <input
+                                type="text"
+                                placeholder="Options separated by commas"
+                                value={q.optionsText}
+                                onChange={(e) =>
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, optionsText: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                              />
+                            )}
+
+                            <label style={{ ...styles.subtitle, color: "#000000" }}>
+                              <input
+                                type="checkbox"
+                                checked={q.required}
+                                onChange={(e) =>
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, required: e.target.checked } : item
+                                    )
+                                  )
+                                }
+                              />{" "}
+                              Required
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+
+                      <div style={layout.row}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftQuestions((prev) => [
+                              ...prev,
+                              { text: "", type: "text", optionsText: "", required: false },
+                            ])
+                          }
+                          style={styles.buttonLight}
+                        >
+                          + ADD QUESTION
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingSurvey}
+                          onClick={() => void handleSaveSurvey("draft")}
+                          style={styles.buttonLight}
+                        >
+                          {savingSurvey ? "SAVING..." : "SAVE DRAFT"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingSurvey}
+                          onClick={() => void handleSaveSurvey("open")}
+                          style={styles.button}
+                        >
+                          {savingSurvey ? "PUBLISHING..." : "PUBLISH SURVEY"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {surveyMode === "edit" && existingSurvey?.status === "open" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                      <p style={{ ...styles.subtitle, textAlign: "right" }}>
+                        This survey is currently open to students. Close it when finished collecting responses.
+                      </p>
+                      <div style={layout.row}>
+                        <button
+                          type="button"
+                          disabled={savingSurvey}
+                          onClick={() => void handleCloseSurvey()}
+                          style={styles.buttonDark}
+                        >
+                          {savingSurvey ? "CLOSING..." : "CLOSE SURVEY"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {surveyMode === "results" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                      {existingSurvey?.status === "open" && (
+                        <div style={layout.row}>
+                          <button
+                            type="button"
+                            disabled={savingSurvey}
+                            onClick={() => void handleCloseSurvey()}
+                            style={styles.buttonDark}
+                          >
+                            {savingSurvey ? "CLOSING..." : "CLOSE SURVEY"}
+                          </button>
+                        </div>
+                      )}
+
+                      {!surveyResults ? (
+                        <p style={{ ...styles.subtitle, textAlign: "right" }}>
+                          No published results available for this event yet.
+                        </p>
+                      ) : (
+                        <div
+                          style={{
+                            border: "2px solid #000000",
+                            padding: "1rem",
+                            backgroundColor: "#FAFAFA",
+                          }}
+                        >
+                          <h3 style={styles.title}>
+                            {surveyResults.title} ({surveyResults.responseCount} responses)
+                          </h3>
+                          {surveyResults.questions.map((rq) => (
+                            <div key={rq.questionId} style={{ marginTop: "0.75rem", textAlign: "right" }}>
+                              <div>
+                                <strong>{rq.text}</strong> ({rq.answeredCount} answered)
+                              </div>
+                              {rq.type === "text" ? (
+                                <ul style={{ listStyle: "none", padding: 0, margin: "0.25rem 0 0 0" }}>
+                                  {(rq.answers ?? []).length === 0 ? (
+                                    <li style={styles.subtitle}>No text answers yet.</li>
+                                  ) : (
+                                    (rq.answers ?? []).map((ans, i) => <li key={i}>{ans}</li>)
+                                  )}
+                                </ul>
+                              ) : (
+                                <ul style={{ listStyle: "none", padding: 0, margin: "0.25rem 0 0 0" }}>
+                                  {(rq.options ?? []).map((opt) => (
+                                    <li key={opt.label}>
+                                      {opt.label}: <strong>{opt.count}</strong>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div style={layout.row}>
+                <button
+                  type="button"
+                  onClick={() => setActiveSurveyEvent(null)}
+                  style={styles.buttonLight}
+                >
+                  CLOSE SURVEY PANEL
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Search bar + removable active club filter chip */}
           <div style={{ ...styles.panel, padding: "1rem", marginBottom: "1rem" }}>
             <input
               type="search"
@@ -383,9 +1103,58 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
+
+            {activeClubFilter && (
+              <div style={{ ...layout.row, marginTop: "0.75rem", alignItems: "center" }}>
+                <span style={styles.subtitle}>Filtered by:</span>
+                <span
+                  style={{
+                    ...styles.badge,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    fontSize: "0.85rem",
+                    padding: "0.35rem 0.7rem",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveClubFilter(null)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "inherit",
+                      font: "inherit",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    {activeClubFilter.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${activeClubFilter.name} filter`}
+                    onClick={() => setActiveClubFilter(null)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "inherit",
+                      font: "inherit",
+                      fontWeight: 900,
+                      cursor: "pointer",
+                      padding: 0,
+                      lineHeight: 1,
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              </div>
+            )}
           </div>
 
-          {selectedEvent && (
+          {/* Student Event Details + Survey Form */}
+          {selectedEvent && mode === "student" && (
             <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
               <h2 style={styles.title}>{selectedEvent.title}</h2>
               <p style={styles.subtitle}>Hosted by: {selectedEvent.clubName}</p>
@@ -409,14 +1178,14 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
               ) : survey && survey.status === "open" ? (
                 <form onSubmit={handleSubmitSurvey} style={styles.form}>
                   <h3 style={styles.title}>SURVEY: {survey.title}</h3>
-                  {survey.questions.map((q) => {
-                    const currentVal = answers[q.id];
-                    return (
-                      <div key={q.id} style={layout.alignedFieldRow}>
-                        <label style={styles.label}>
-                          {q.text} {q.required ? "*" : ""}
-                        </label>
-                        <div style={layout.rightFieldCell}>
+                  <div style={layout.rightAlignedBlock}>
+                    {survey.questions.map((q) => {
+                      const currentVal = answers[q.id];
+                      return (
+                        <div key={q.id} style={{ ...styles.inputGroup, width: "100%", alignItems: "flex-end" }}>
+                          <label style={styles.label}>
+                            {q.text} {q.required ? "*" : ""}
+                          </label>
                           {q.type === "text" && (
                             <input
                               type="text"
@@ -428,8 +1197,8 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
                           )}
                           {q.type === "single_choice" &&
                             q.options.map((opt) => (
-                              <label key={opt} style={layout.rightChoiceLabel}>
-                                <span>{opt}</span>
+                              <label key={opt} style={{ ...styles.subtitle, color: "#000000" }}>
+                                {opt}{" "}
                                 <input
                                   type="radio"
                                   name={`q-${q.id}`}
@@ -443,8 +1212,8 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
                             q.options.map((opt) => {
                               const selectedList = Array.isArray(currentVal) ? currentVal : [];
                               return (
-                                <label key={opt} style={layout.rightChoiceLabel}>
-                                  <span>{opt}</span>
+                                <label key={opt} style={{ ...styles.subtitle, color: "#000000" }}>
+                                  {opt}{" "}
                                   <input
                                     type="checkbox"
                                     checked={selectedList.includes(opt)}
@@ -454,14 +1223,12 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
                               );
                             })}
                         </div>
-                      </div>
-                    );
-                  })}
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button type="submit" disabled={submittingSurvey} style={styles.button}>
-                      {submittingSurvey ? "SUBMITTING..." : "SUBMIT SURVEY"}
-                    </button>
+                      );
+                    })}
                   </div>
+                  <button type="submit" disabled={submittingSurvey} style={styles.button}>
+                    {submittingSurvey ? "SUBMITTING..." : "SUBMIT SURVEY"}
+                  </button>
                 </form>
               ) : (
                 <p style={styles.subtitle}>No open survey for this event.</p>
@@ -483,6 +1250,7 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
             </div>
           )}
 
+          {/* Event Feed Cards */}
           <div style={layout.grid}>
             {loadingEvents ? (
               <div style={styles.panel}>
@@ -497,7 +1265,9 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
                 const dateParts = formatDateParts(event.startsAt);
                 return (
                   <article key={event.id} style={styles.panel}>
-                    <div style={styles.cardHeaderYellow}>UPCOMING EVENT</div>
+                    <div style={styles.cardHeaderYellow}>
+                      {mode === "club" ? "MANAGED EVENT" : "UPCOMING EVENT"}
+                    </div>
                     <div style={layout.cardBody}>
                       <div style={layout.dateBlock}>
                         <span style={{ fontSize: "2rem", fontWeight: 900, lineHeight: 1 }}>
@@ -515,14 +1285,48 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
                         )}
                       </div>
                     </div>
+
                     <div style={{ padding: "0 1rem 1rem 1rem", ...layout.row }}>
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenEventDetails(event)}
-                        style={{ ...styles.button, flex: 1 }}
-                      >
-                        VIEW DETAILS &amp; SURVEY →
-                      </button>
+                      {mode === "student" ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenEventDetails(event)}
+                          style={{ ...styles.button, flex: 1 }}
+                        >
+                          VIEW DETAILS &amp; SURVEY →
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void openEventSurveyPanel(event, "edit")}
+                            style={styles.button}
+                          >
+                            ADD / EDIT SURVEY
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openEventSurveyPanel(event, "results")}
+                            style={styles.buttonLight}
+                          >
+                            VIEW RESPONSES
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditEventForm(event)}
+                            style={styles.buttonDark}
+                          >
+                            EDIT EVENT
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteEvent(event.id)}
+                            style={styles.buttonLight}
+                          >
+                            DELETE
+                          </button>
+                        </>
+                      )}
                     </div>
                   </article>
                 );
@@ -532,8 +1336,8 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
         </section>
       )}
 
-      {/* ==================== FOLLOWING TAB ==================== */}
-      {activeTab === "following" && (
+      {/* ==================== FOLLOWING TAB (STUDENT ONLY) ==================== */}
+      {activeTab === "following" && mode === "student" && (
         <section style={styles.sectionWidth}>
           <form
             onSubmit={(e) => {
@@ -644,7 +1448,7 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
         </section>
       )}
 
-      {/* ==================== PROFILE TAB ==================== */}
+      {/* ==================== PROFILE TAB (UNIFIED CARD) ==================== */}
       {activeTab === "profile" && (
         <section style={styles.sectionWidth}>
           <div style={{ ...styles.panel, padding: "1.5rem" }}>
@@ -652,81 +1456,121 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
             {loadingProfile ? (
               <p style={styles.subtitle}>Loading profile...</p>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", marginTop: "0.75rem" }}>
-                <div style={layout.alignedFieldRow}>
-                  <span style={styles.label}>NAME</span>
-                  <span style={layout.rightValueText}>{profile?.user?.name ?? "N/A"}</span>
-                </div>
-                <div style={layout.alignedFieldRow}>
-                  <span style={styles.label}>EMAIL</span>
-                  <span style={layout.rightValueText}>{profile?.user?.email ?? "N/A"}</span>
-                </div>
-                <div style={layout.alignedFieldRow}>
-                  <span style={styles.label}>FOLLOWING</span>
-                  <span style={layout.rightValueText}>
-                    {profile?.followingCount ?? followedClubs.length} club(s)
-                  </span>
-                </div>
+              <div style={layout.rightAlignedBlock}>
+                <p style={styles.subtitle}>Email: {profile?.user?.email ?? "N/A"}</p>
+                {mode === "club" ? (
+                  <>
+                    <p style={styles.subtitle}>
+                      Followers: {profile?.followerCount ?? followers.length} | Events:{" "}
+                      {profile?.eventCount ?? events.length}
+                    </p>
+                    <form
+                      onSubmit={handleUpdateClubProfile}
+                      style={{ ...styles.form, width: "100%", marginTop: "0.75rem" }}
+                    >
+                      <label style={{ ...styles.label, width: "100%" }}>
+                        CLUB NAME
+                        <input
+                          type="text"
+                          value={editClubName}
+                          onChange={(e) => setEditClubName(e.target.value)}
+                          required
+                          style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                        />
+                      </label>
+                      <label style={{ ...styles.label, width: "100%" }}>
+                        CLUB DESCRIPTION
+                        <textarea
+                          rows={3}
+                          value={editClubDesc}
+                          onChange={(e) => setEditClubDesc(e.target.value)}
+                          style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                        />
+                      </label>
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button type="submit" disabled={savingProfile} style={styles.button}>
+                          {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
+                        </button>
+                      </div>
+                    </form>
+
+                    <div style={{ width: "100%", marginTop: "1.25rem" }}>
+                      <h3 style={{ ...styles.title, textAlign: "left" }}>
+                        FOLLOWERS ({followers.length})
+                      </h3>
+                      {loadingFollowers ? (
+                        <p style={styles.subtitle}>Loading followers...</p>
+                      ) : followers.length === 0 ? (
+                        <p style={styles.subtitle}>No followers yet.</p>
+                      ) : (
+                        <ul style={{ listStyle: "none", padding: 0, margin: "0.5rem 0 0 0" }}>
+                          {followers.map((f) => (
+                            <li key={f.id} style={styles.subtitle}>
+                              {f.name}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p style={styles.subtitle}>Name: {profile?.user?.name ?? "N/A"}</p>
+                    <p style={styles.subtitle}>
+                      Following: {profile?.followingCount ?? followedClubs.length} club(s)
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
-            <hr style={{ border: "1px solid #000000", margin: "1.25rem 0" }} />
+            <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
 
-            <form onSubmit={handleChangePassword} style={styles.form}>
-              <h3 style={styles.title}>CHANGE PASSWORD</h3>
-              <div style={layout.alignedFieldRow}>
-                <label htmlFor="student-curr-pw" style={styles.label}>
+            <h3 style={styles.title}>CHANGE PASSWORD</h3>
+            <form onSubmit={handleChangePassword} style={{ ...styles.form, marginTop: "0.75rem" }}>
+              <div style={layout.rightAlignedBlock}>
+                <label style={{ ...styles.label, width: "100%" }}>
                   CURRENT PASSWORD
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
                 </label>
-                <input
-                  id="student-curr-pw"
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  required
-                  style={layout.rightInput}
-                />
-              </div>
-              <div style={layout.alignedFieldRow}>
-                <label htmlFor="student-new-pw" style={styles.label}>
-                  NEW PASSWORD (MIN 8)
+                <label style={{ ...styles.label, width: "100%" }}>
+                  NEW PASSWORD (MIN 8 CHARACTERS)
+                  <input
+                    type="password"
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
                 </label>
-                <input
-                  id="student-new-pw"
-                  type="password"
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  style={layout.rightInput}
-                />
-              </div>
-              <div style={layout.alignedFieldRow}>
-                <label htmlFor="student-confirm-pw" style={styles.label}>
-                  CONFIRM PASSWORD
+                <label style={{ ...styles.label, width: "100%" }}>
+                  CONFIRM NEW PASSWORD
+                  <input
+                    type="password"
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
                 </label>
-                <input
-                  id="student-confirm-pw"
-                  type="password"
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  style={layout.rightInput}
-                />
               </div>
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+                <button type="button" onClick={handleLogout} style={styles.buttonDark}>
+                  LOG OUT
+                </button>
                 <button type="submit" disabled={changingPassword} style={styles.button}>
                   {changingPassword ? "UPDATING..." : "UPDATE PASSWORD"}
                 </button>
               </div>
             </form>
-
-            <div style={{ marginTop: "1.5rem", display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" onClick={handleLogout} style={styles.buttonDark}>
-                LOG OUT
-              </button>
-            </div>
           </div>
         </section>
       )}
@@ -769,6 +1613,21 @@ const layout: Record<string, CSSProperties> = {
     flexWrap: "wrap",
     alignItems: "center",
   },
+  formCard: {
+    padding: "1.5rem",
+    marginBottom: "1.5rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.9rem",
+  },
+  rightAlignedBlock: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    textAlign: "right",
+    gap: "0.75rem",
+    width: "100%",
+  },
   grid: {
     width: "100%",
     display: "flex",
@@ -793,38 +1652,5 @@ const layout: Record<string, CSSProperties> = {
     display: "flex",
     gap: "0.5rem",
     flexWrap: "wrap",
-  },
-  alignedFieldRow: {
-    display: "grid",
-    gridTemplateColumns: "minmax(130px, 1fr) minmax(180px, 1.5fr)",
-    gap: "0.75rem",
-    alignItems: "center",
-  },
-  rightFieldCell: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    gap: "0.35rem",
-    textAlign: "right",
-  },
-  rightChoiceLabel: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: "0.5rem",
-    fontSize: "0.9rem",
-    color: "#000000",
-  },
-  rightValueText: {
-    textAlign: "right",
-    fontSize: "0.95rem",
-    fontWeight: 600,
-    color: "#000000",
-  },
-  rightInput: {
-    ...styles.input,
-    width: "100%",
-    boxSizing: "border-box",
-    textAlign: "right",
   },
 };
