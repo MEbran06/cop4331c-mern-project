@@ -4,7 +4,7 @@ import { apiFetch } from "../utils/api";
 import { startSession, type AuthResponse } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
 
-export default function VerificationPage() {
+export default function VerifyPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const passedEmail = (location.state as { email?: string } | null)?.email ?? "";
