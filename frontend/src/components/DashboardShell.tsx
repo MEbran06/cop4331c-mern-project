@@ -33,6 +33,8 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
+  const [activeClubFilter, setActiveClubFilter] = useState<ClubItem | null>(null);
+  const [inspectedFeedClub, setInspectedFeedClub] = useState<ClubItem | null>(null);
 
   // Student survey state
   const [survey, setSurvey] = useState<SurveyData | null>(null);
@@ -56,6 +58,7 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
+
 
   function clearBanners() {
     setErrorMsg("");
@@ -280,16 +283,21 @@ export default function DashboardShell({ heading = "WHAT'S HAPPENING" }: Dashboa
 
   const filteredEvents = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
-    if (!term) return events;
-    return events.filter(
-      (ev) =>
-        ev.title.toLowerCase().includes(term) ||
-        ev.clubName.toLowerCase().includes(term) ||
-        ev.location.toLowerCase().includes(term)
-    );
-  }, [events, searchQuery]);
+    return events.filter((ev) => {
+    const matchesClub =
+      !activeClubFilter ||
+      (activeClubFilter.id && ev.clubId === activeClubFilter.id) ||
+      ev.clubName.toLowerCase() === activeClubFilter.name.toLowerCase();
 
-  return (
+    const matchesQuery =
+      !term ||
+      ev.title.toLowerCase().includes(term) ||
+      ev.clubName.toLowerCase().includes(term) ||
+      ev.location.toLowerCase().includes(term);
+
+    return matchesClub && matchesQuery;
+  });
+}, [events, activeClubFilter, searchQuery]);  return (
     <div style={styles.pageContainer}>
       <header style={layout.header}>
         <div>
