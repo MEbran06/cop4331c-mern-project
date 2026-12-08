@@ -5,6 +5,9 @@ import DashboardPage from './pages/DashboardPage';
 import ErrorPage from './pages/ErrorPage';
 import VerifyPage from './pages/VerifyPage';
 import ForgotPassPage from './pages/ForgotPassPage';
+import UserDashPage from './pages/UserDashPage';
+import ClubDashPage from './pages/ClubDashPage';
+
 function App() {
   return (
     <Router>
@@ -14,7 +17,8 @@ function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/verify-email" element={<VerifyPage />} />
           <Route path="/forgot-password" element={<ForgotPassPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/user-dashboard" element={<UserDashPage/>} />
+          <Route path="/club-dashboard" element={<ClubDashPage/>} />
          </Routes>
       </main>
     </Router>
