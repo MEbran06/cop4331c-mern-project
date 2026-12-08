@@ -4,7 +4,7 @@ import { useState, type FormEvent, type ChangeEvent } from "react";
 import { useNavigate, Link } from 'react-router-dom';
 import { retroStyles as styles } from '../utils/retroStyles';
 import { apiFetch, type AuthResponse } from "../utils/api";
-import { saveSession } from "../utils/session";
+import { startSession} from "../utils/session";
 
 export default function LoginForm() {
   // login form state
