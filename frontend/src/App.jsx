@@ -3,7 +3,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import ErrorPage from './pages/ErrorPage';
-
+import VerifyPage from './pages/VerifyPage';
 function App() {
   return (
     <Router>
