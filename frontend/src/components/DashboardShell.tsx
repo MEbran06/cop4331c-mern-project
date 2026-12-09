@@ -839,4 +839,3 @@ export const dashboardLayout: Record<string, CSSProperties> = {
     alignItems: "center",
   },
 };
-```[cite: 11, 12, 14]
