@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LeftEyePasswordField } from "../components/PasswordChange";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
 
@@ -85,12 +84,13 @@ export default function RegisterPage() {
             />
           </div>
 
-          <LeftEyePasswordField
+          <input
             id="reg-password"
-            label="PASSWORD (MIN 8 CHARACTERS)"
-            minLength={8}
-            value={password}
-            onChange={setPassword}
+            type="password" 
+            minLength={8} 
+            value={password} 
+            onChange={(e) => setPassword(e.target.value)} 
+            required style={styles.input}
           />
 
           <div style={styles.inputGroup}>

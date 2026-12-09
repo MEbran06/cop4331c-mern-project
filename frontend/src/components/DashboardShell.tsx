@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import PasswordChange, { LeftEyePasswordField } from "./PasswordChange";
+import PasswordChange from "./PasswordChange";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -632,44 +632,53 @@ export default function DashboardShell({
             <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
 
             <h3 style={{ ...styles.title, textAlign: "left" }}>CHANGE PASSWORD</h3>
-            <PasswordChange
-              topFields={
-                <>
-                  <LeftEyePasswordField
-                    label="CURRENT PASSWORD"
-                    value={currentPassword}
-                    onChange={setCurrentPassword}
-                    labelStyle={{ textAlign: "left" }}
-                  />
-                  <div style={dashboardLayout.spacer} />
-                </>
-              }
-              onValidationError={(msg) => setErrorMsg(msg)}
-              onSubmitPasswords={async ({ newPassword: nextPwd }) => {
-                clearBanners();
-                const res = await apiFetch<null>("api/users/password", {
-                  method: "PATCH",
-                  body: { currentPassword, newPassword: nextPwd },
-                });
-                if (!res.ok) {
-                  setErrorMsg(res.error ?? "Could not change password.");
-                  return false;
-                }
-                setCurrentPassword("");
-                setStatusMsg("Password updated successfully.");
-                return true;
-              }}
-              leftAction={
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  style={dashboardLayout.uniformBtnLight}
-                >
-                  LOG OUT
-                </button>
-              }
-            />
-          </div>
+  <PasswordChange
+    topFields={
+    <>
+      <label style={{ ...styles.label, width: "100%", textAlign: "left" }}>
+        CURRENT PASSWORD
+        <input
+          type="password"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          required
+          style={{
+            ...styles.input,
+            width: "100%",
+            boxSizing: "border-box",
+            textAlign: "left",
+            marginTop: "0.25rem",
+          }}
+        />
+      </label>
+      <div style={dashboardLayout.spacer} />
+    </>
+  }
+  onValidationError={(msg) => setErrorMsg(msg)}
+  onSubmitPasswords={async ({ newPassword: nextPwd }) => {
+    clearBanners();
+    const res = await apiFetch<null>("api/users/password", {
+      method: "PATCH",
+      body: { currentPassword, newPassword: nextPwd },
+    });
+    if (!res.ok) {
+      setErrorMsg(res.error ?? "Could not change password.");
+      return false;
+    }
+    setCurrentPassword("");
+    setStatusMsg("Password updated successfully.");
+    return true;
+  }}
+  leftAction={
+    <button
+      type="button"
+      onClick={handleLogout}
+      style={dashboardLayout.uniformBtnLight}
+    >
+      LOG OUT
+    </button>
+  }
+/>          </div>
         </section>
       )}
     </div>
