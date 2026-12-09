@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import PasswordChangeFields from "../components/PasswordChangeFields";
+import PasswordChange from "../components/PasswordChange";
 import { dashboardLayout } from "../components/DashboardShell";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
