@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { retroStyles as styles } from "../utils/retroStyles";
 import { dashboardLayout } from "./DashboardShell";
 
-export interface PasswordChange{
+export interface PasswordChangeProps {
   topFields?: ReactNode;
   newPasswordLabel?: string;
   confirmPasswordLabel?: string;
@@ -60,13 +60,29 @@ export default function PasswordChange({
   }
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} style={{ ...styles.form, marginTop: "0.75rem" }}>
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      style={{ ...styles.form, marginTop: "0.75rem", alignItems: "flex-end", textAlign: "right" }}
+    >
       <div style={dashboardLayout.rightAlignedBlock}>
         {topFields}
 
-        <label style={{ ...styles.label, width: "100%" }}>
+        <label style={{ ...styles.label, width: "100%", textAlign: "right" }}>
           {newPasswordLabel}
           <div style={{ position: "relative", width: "100%", marginTop: "0.25rem" }}>
+            <input
+              type={showNewPassword ? "text" : "password"}
+              minLength={minLength}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+              style={{
+                ...styles.input,
+                textAlign: "right",
+                paddingRight: "2.75rem",
+              }}
+            />
+
             <button
               type="button"
               aria-label="Hold to preview password"
@@ -79,7 +95,7 @@ export default function PasswordChange({
               onBlur={() => setShowNewPassword(false)}
               style={{
                 position: "absolute",
-                left: "0.5rem",
+                right: "0.5rem",
                 top: "50%",
                 transform: "translateY(-50%)",
                 background: "#FFFFFF",
@@ -107,27 +123,12 @@ export default function PasswordChange({
                 <circle cx="12" cy="12" r="3" />
               </svg>
             </button>
-
-            <input
-              type={showNewPassword ? "text" : "password"}
-              minLength={minLength}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              style={{
-                ...styles.input,
-                width: "100%",
-                boxSizing: "border-box",
-                textAlign: "right",
-                paddingLeft: "2.75rem",
-              }}
-            />
           </div>
         </label>
 
         <div style={dashboardLayout.spacer} />
 
-        <label style={{ ...styles.label, width: "100%" }}>
+        <label style={{ ...styles.label, width: "100%", textAlign: "right" }}>
           {confirmPasswordLabel}
           <input
             type="password"
@@ -137,8 +138,6 @@ export default function PasswordChange({
             required
             style={{
               ...styles.input,
-              width: "100%",
-              boxSizing: "border-box",
               textAlign: "right",
             }}
           />
@@ -149,6 +148,7 @@ export default function PasswordChange({
 
       <div
         style={{
+          width: "100%",
           display: "flex",
           justifyContent: leftAction ? "space-between" : "flex-end",
           flexWrap: "wrap",

@@ -123,14 +123,17 @@ export const retroStyles: Record<string, CSSProperties> = {
     letterSpacing: "0.5px",
   },
   input: {
+    boxSizing: "border-box",
+    width: "100%",
+    fontFamily: FONT_STACK,
     color: "#000000",
-    padding: "0.75rem",
+    backgroundColor: "#FFFFFF",
+    padding: "0.65rem 0.75rem",
     border: BORDER_THIN,
-    fontSize: "1rem",
+    fontSize: "0.95rem",
+    lineHeight: 1.35,
     outline: "none",
-    backgroundColor: "#FAFAFA",
   },
-
   // Buttons
   button: {
     ...btnBase,
