@@ -18,6 +18,93 @@ export interface PasswordChangeProps {
   leftAction?: ReactNode;
 }
 
+export interface LeftEyePasswordFieldProps {
+  id?: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  minLength?: number;
+  required?: boolean;
+  labelStyle?: React.CSSProperties;
+}
+
+export function LeftEyePasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  minLength,
+  required = true,
+  labelStyle,
+}: LeftEyePasswordFieldProps) {
+  const [revealed, setRevealed] = useState(false);
+
+  return (
+    <label htmlFor={id} style={{ ...styles.label, width: "100%", ...labelStyle }}>
+      {label}
+      <div style={{ position: "relative", width: "100%", marginTop: "0.25rem" }}>
+        <button
+          type="button"
+          aria-label={`Preview ${label.toLowerCase()}`}
+          title="Hold or click to preview password"
+          onMouseDown={() => setRevealed(true)}
+          onMouseUp={() => setRevealed(false)}
+          onMouseLeave={() => setRevealed(false)}
+          onTouchStart={() => setRevealed(true)}
+          onTouchEnd={() => setRevealed(false)}
+          onClick={() => setRevealed((prev) => !prev)}
+          onBlur={() => setRevealed(false)}
+          style={{
+            position: "absolute",
+            left: "0.5rem",
+            top: "50%",
+            transform: "translateY(-50%)",
+            background: "#FFFFFF",
+            border: "2px solid #000000",
+            cursor: "pointer",
+            padding: "0.2rem 0.45rem",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            lineHeight: 1,
+          }}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#000000"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+
+        <input
+          id={id}
+          type={revealed ? "text" : "password"}
+          minLength={minLength}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required={required}
+          style={{
+            ...styles.input,
+            width: "100%",
+            boxSizing: "border-box",
+            textAlign: "left",
+            paddingLeft: "2.75rem",
+          }}
+        />
+      </div>
+    </label>
+  );
+}
+
 export default function PasswordChange({
   topFields,
   newPasswordLabel = "NEW PASSWORD (MIN 8 CHARACTERS)",
@@ -32,7 +119,6 @@ export default function PasswordChange({
 }: PasswordChangeProps) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showNewPassword, setShowNewPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -55,7 +141,6 @@ export default function PasswordChange({
     if (ok) {
       setNewPassword("");
       setConfirmPassword("");
-      setShowNewPassword(false);
     }
   }
 
@@ -64,85 +149,21 @@ export default function PasswordChange({
       <div style={dashboardLayout.rightAlignedBlock}>
         {topFields}
 
-        <label style={{ ...styles.label, width: "100%" }}>
-          {newPasswordLabel}
-          <div style={{ position: "relative", width: "100%", marginTop: "0.25rem" }}>
-            <button
-              type="button"
-              aria-label="Hold to preview password"
-              title="Hold to preview password"
-              onMouseDown={() => setShowNewPassword(true)}
-              onMouseUp={() => setShowNewPassword(false)}
-              onMouseLeave={() => setShowNewPassword(false)}
-              onTouchStart={() => setShowNewPassword(true)}
-              onTouchEnd={() => setShowNewPassword(false)}
-              onBlur={() => setShowNewPassword(false)}
-              style={{
-                position: "absolute",
-                left: "0.5rem",
-                top: "50%",
-                transform: "translateY(-50%)",
-                background: "#FFFFFF",
-                border: "2px solid #000000",
-                cursor: "pointer",
-                padding: "0.2rem 0.45rem",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                lineHeight: 1,
-              }}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#000000"
-                strokeWidth="2.25"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-            </button>
-
-            <input
-              type={showNewPassword ? "text" : "password"}
-              minLength={minLength}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              style={{
-                ...styles.input,
-                width: "100%",
-                boxSizing: "border-box",
-                textAlign: "left",
-                paddingLeft: "2.75rem",
-              }}
-            />
-          </div>
-        </label>
+        <LeftEyePasswordField
+          label={newPasswordLabel}
+          minLength={minLength}
+          value={newPassword}
+          onChange={setNewPassword}
+        />
 
         <div style={dashboardLayout.spacer} />
 
-        <label style={{ ...styles.label, width: "100%" }}>
-          {confirmPasswordLabel}
-          <input
-            type="password"
-            minLength={minLength}
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-            style={{
-              ...styles.input,
-              width: "100%",
-              boxSizing: "border-box",
-              textAlign: "left",
-            }}
-          />
-        </label>
+        <LeftEyePasswordField
+          label={confirmPasswordLabel}
+          minLength={minLength}
+          value={confirmPassword}
+          onChange={setConfirmPassword}
+        />
       </div>
 
       <div style={dashboardLayout.spacer} />

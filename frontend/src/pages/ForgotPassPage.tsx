@@ -62,6 +62,7 @@ export default function ForgotPassPage() {
     }
 
     setResetToken(res.data.resetToken);
+    setCode("");
     setStatusMsg("Reset code verified. Enter your new password.");
     setStep("reset");
   }
@@ -179,42 +180,6 @@ export default function ForgotPassPage() {
               setStatusMsg("");
               setErrorMsg(msg);
             }}
-            topFields={
-              <>
-                <label style={{ ...styles.label, width: "100%" }}>
-                  EMAIL
-                  <input
-                    type="email"
-                    value={email}
-                    readOnly
-                    style={{
-                      ...styles.input,
-                      width: "100%",
-                      boxSizing: "border-box",
-                      textAlign: "left",
-                      backgroundColor: "#EFEFEF",
-                    }}
-                  />
-                </label>
-                <div style={dashboardLayout.spacer} />
-                <label style={{ ...styles.label, width: "100%" }}>
-                  RESET CODE
-                  <input
-                    type="text"
-                    value={code}
-                    readOnly
-                    style={{
-                      ...styles.input,
-                      width: "100%",
-                      boxSizing: "border-box",
-                      textAlign: "left",
-                      backgroundColor: "#EFEFEF",
-                    }}
-                  />
-                </label>
-                <div style={dashboardLayout.spacer} />
-              </>
-            }
             onSubmitPasswords={async ({ newPassword }) => {
               setErrorMsg("");
               setStatusMsg("");

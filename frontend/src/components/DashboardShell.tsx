@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import PasswordChange from "./PasswordChange";
+import PasswordChange, { LeftEyePasswordField } from "./PasswordChange";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -165,7 +165,6 @@ export default function DashboardShell({
   const [followers, setFollowers] = useState<FollowerItem[]>([]);
   const [loadingFollowers, setLoadingFollowers] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
 
   function clearBanners() {
     setErrorMsg("");
@@ -295,6 +294,7 @@ export default function DashboardShell({
     }
   }
 
+  // Fetch profile upfront so the signed-in name badge is populated for both clubs and students
   useEffect(() => {
     if (!session) {
       navigate("/");
@@ -582,11 +582,7 @@ export default function DashboardShell({
                       <button
                         type="button"
                         onClick={() => void handleToggleFollow(club.id)}
-                        style={
-                          club.isFollowing
-                            ? dashboardLayout.uniformBtnLight
-                            : dashboardLayout.uniformBtn
-                        }
+                        style={club.isFollowing ? dashboardLayout.uniformBtnLight : dashboardLayout.uniformBtn}
                       >
                         {club.isFollowing ? "UNFOLLOW" : "FOLLOW"}
                       </button>
@@ -639,65 +635,12 @@ export default function DashboardShell({
             <PasswordChange
               topFields={
                 <>
-                  <label style={{ ...styles.label, width: "100%", textAlign: "left" }}>
-                    CURRENT PASSWORD
-                    <div style={{ position: "relative", width: "100%", marginTop: "0.25rem" }}>
-                      <button
-                        type="button"
-                        aria-label="Hold to preview current password"
-                        title="Hold to preview current password"
-                        onMouseDown={() => setShowCurrentPassword(true)}
-                        onMouseUp={() => setShowCurrentPassword(false)}
-                        onMouseLeave={() => setShowCurrentPassword(false)}
-                        onTouchStart={() => setShowCurrentPassword(true)}
-                        onTouchEnd={() => setShowCurrentPassword(false)}
-                        onBlur={() => setShowCurrentPassword(false)}
-                        style={{
-                          position: "absolute",
-                          left: "0.5rem",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "#FFFFFF",
-                          border: "2px solid #000000",
-                          cursor: "pointer",
-                          padding: "0.2rem 0.45rem",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          lineHeight: 1,
-                        }}
-                      >
-                        <svg
-                          width="18"
-                          height="18"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="#000000"
-                          strokeWidth="2.25"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      </button>
-
-                      <input
-                        type={showCurrentPassword ? "text" : "password"}
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        required
-                        style={{
-                          ...styles.input,
-                          width: "100%",
-                          boxSizing: "border-box",
-                          textAlign: "left",
-                          paddingLeft: "2.75rem",
-                        }}
-                      />
-                    </div>
-                  </label>
+                  <LeftEyePasswordField
+                    label="CURRENT PASSWORD"
+                    value={currentPassword}
+                    onChange={setCurrentPassword}
+                    labelStyle={{ textAlign: "left" }}
+                  />
                   <div style={dashboardLayout.spacer} />
                 </>
               }
@@ -713,7 +656,6 @@ export default function DashboardShell({
                   return false;
                 }
                 setCurrentPassword("");
-                setShowCurrentPassword(false);
                 setStatusMsg("Password updated successfully.");
                 return true;
               }}
