@@ -87,7 +87,7 @@ export default function ForgotPassPage() {
             </button>
           </form>
         ) : (
-          <PasswordChangeFields
+          <PasswordChange
             submitLabel="RESET PASSWORD →"
             submittingLabel="RESETTING..."
             onValidationError={(msg) => setErrorMsg(msg)}
