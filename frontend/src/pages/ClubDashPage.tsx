@@ -1,485 +1,790 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import DashboardShell, { dashboardLayout } from "../components/DashboardShell";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
 import {
-  formatDateParts,
+  toDatetimeLocalValue,
   toDisplaySurvey,
-  type ClubItem,
   type EventItem,
+  type QuestionType,
   type SurveyData,
+  type SurveyResultsData,
 } from "../utils/dashboardHelpers";
 
-function hasAlreadyAnsweredSurvey(raw: unknown): boolean {
-  if (!raw || typeof raw !== "object") return false;
-  const obj = raw as Record<string, unknown>;
-  const inner =
-    obj.survey && typeof obj.survey === "object"
-      ? (obj.survey as Record<string, unknown>)
-      : obj;
-
-  return Boolean(
-    obj.completed ||
-      inner.completed ||
-      obj.hasSubmitted ||
-      obj.submitted ||
-      obj.alreadySubmitted ||
-      obj.hasResponded ||
-      obj.userResponse ||
-      obj.myResponse ||
-      inner.hasSubmitted ||
-      inner.submitted ||
-      inner.alreadySubmitted ||
-      inner.hasResponded
-  );
-}
-function sameEventIds(a: EventItem[], b: EventItem[]): boolean {
-  return a.length === b.length && a.every((ev, i) => ev.id === b[i].id);
+interface DraftQuestion {
+  id?: string;
+  text: string;
+  type: QuestionType;
+  optionsText: string;
+  required: boolean;
 }
 
-export default function UserDashPage() {
-  const [reloadKey, setReloadKey] = useState(0);
-  const [activeClubFilter, setActiveClubFilter] = useState<ClubItem | null>(null);
-  const [inspectedFeedClub, setInspectedFeedClub] = useState<ClubItem | null>(null);
+export default function ClubDashPage() {
+  // Event form state
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [eventTitle, setEventTitle] = useState("");
+  const [startsAtInput, setStartsAtInput] = useState("");
+  const [endsAtInput, setEndsAtInput] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
+  const [eventDescription, setEventDescription] = useState("");
+  const [savingEvent, setSavingEvent] = useState(false);
 
-  // Separate modals/panels: Event Details vs. Survey Answering
-  const [detailsEvent, setDetailsEvent] = useState<EventItem | null>(null);
-  const [surveyEvent, setSurveyEvent] = useState<EventItem | null>(null);
-  const [activeSurvey, setActiveSurvey] = useState<SurveyData | null>(null);
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
-  const [submittingSurvey, setSubmittingSurvey] = useState(false);
+  // Per-event survey builder & responses state
+  const [activeSurveyEvent, setActiveSurveyEvent] = useState<EventItem | null>(null);
+  const [surveyMode, setSurveyMode] = useState<"edit" | "results">("edit");
+  const [existingSurvey, setExistingSurvey] = useState<SurveyData | null>(null);
+  const [surveyTitle, setSurveyTitle] = useState("");
+  const [draftQuestions, setDraftQuestions] = useState<DraftQuestion[]>([
+    { text: "", type: "text", optionsText: "", required: true },
+  ]);
+  const [surveyResults, setSurveyResults] = useState<SurveyResultsData | null>(null);
+  const [loadingSurveyPanel, setLoadingSurveyPanel] = useState(false);
+  const [savingSurvey, setSavingSurvey] = useState(false);
 
-  // Map of eventId -> open SurveyData (only populated for unanswered open surveys)
-  const [openSurveysByEvent, setOpenSurveysByEvent] = useState<Record<string, SurveyData>>({});
-  const [answeredEventIds, setAnsweredEventIds] = useState<Record<string, boolean>>({});
-  const [feedEventsList, setFeedEventsList] = useState<EventItem[]>([]);
+  // Club profile edit state
+  const [editClubName, setEditClubName] = useState("");
+  const [editClubDesc, setEditClubDesc] = useState("");
+  const [profileInitialized, setProfileInitialized] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  // Event ids whose survey we've already looked up. A ref (not state) so that
-  // recording a lookup never triggers a re-render or re-runs the effect below.
-  const checkedEventIds = useRef<Set<string>>(new Set());
+  function handleStartsAtChange(nextStart: string) {
+    setStartsAtInput((prevStart) => {
+      if (!endsAtInput || endsAtInput === prevStart) {
+        setEndsAtInput(nextStart);
+      }
+      return nextStart;
+    });
+  }
 
-  useEffect(() => {
-    async function checkEventSurveys() {
-      // Only look up events we haven't checked yet. A 404 (event has no survey)
-      // still counts as "checked", so it is never requested again.
-      const toCheck = feedEventsList.filter((ev) => !checkedEventIds.current.has(ev.id));
-      if (toCheck.length === 0) return;
-      toCheck.forEach((ev) => checkedEventIds.current.add(ev.id));
+  function openCreateEventForm() {
+    setActiveSurveyEvent(null);
+    setEditingEventId(null);
+    setEventTitle("");
+    setStartsAtInput("");
+    setEndsAtInput("");
+    setEventLocation("");
+    setEventDescription("");
+    setShowEventForm(true);
+  }
 
-      const entries = await Promise.all(
-        toCheck.map(async (ev) => {
-          const res = await apiFetch<unknown>(`api/events/${encodeURIComponent(ev.id)}/survey`);
+  function openEditEventForm(event: EventItem) {
+    setActiveSurveyEvent(null);
+    setEditingEventId(event.id);
+    setEventTitle(event.title);
+    setStartsAtInput(toDatetimeLocalValue(event.startsAt));
+    setEndsAtInput(toDatetimeLocalValue(event.endsAt));
+    setEventLocation(event.location);
+    setEventDescription(event.description);
+    setShowEventForm(true);
+  }
 
-          // Real failures (network/500) may be retried on a later events refresh;
-          // 404 just means "no survey" and is final.
-          if (!res.ok && res.status !== 404) checkedEventIds.current.delete(ev.id);
-          if (!res.ok || !res.data) return [ev.id, null, false] as const;
-
-          const alreadyAnswered = hasAlreadyAnsweredSurvey(res.data);
-          const parsed = toDisplaySurvey(res.data);
-          if (alreadyAnswered || !parsed || parsed.status !== "open") {
-            return [ev.id, null, alreadyAnswered] as const;
-          }
-          return [ev.id, parsed, false] as const;
-        })
-      );
-
-      // Return `prev` unchanged when nothing changed, so React sees no state change.
-      setOpenSurveysByEvent((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const [eventId, surveyData] of entries) {
-          if (surveyData) {
-            next[eventId] = surveyData;
-            changed = true;
-          } else if (eventId in next) {
-            delete next[eventId];
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-
-      setAnsweredEventIds((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const [eventId, , alreadyAnswered] of entries) {
-          if (alreadyAnswered && !next[eventId]) {
-            next[eventId] = true;
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    }
-
-    void checkEventSurveys();
-  }, [feedEventsList]);
-
-  async function handleToggleFollowFromFeed(
-    clubId: string,
+  async function handleSaveEvent(
+    e: FormEvent<HTMLFormElement>,
     refreshEvents: () => Promise<void>,
     setBannerStatus: (msg: string) => void,
     setBannerError: (msg: string) => void
   ) {
-    const res = await apiFetch<{ clubId: string; isFollowing: boolean; followerCount: number }>(
-      `api/clubs/${encodeURIComponent(clubId)}/follow`,
-      { method: "POST" }
-    );
-    if (!res.ok) {
-      setBannerError(res.error ?? "Could not update follow status.");
+    e.preventDefault();
+    setBannerError("");
+    setBannerStatus("");
+    setSavingEvent(true);
+
+    const start = new Date(startsAtInput);
+    const end = new Date(endsAtInput);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      setBannerError("Please provide valid start and end timestamps.");
+      setSavingEvent(false);
       return;
     }
 
-    if (inspectedFeedClub?.id === clubId) {
-      if (!res.data.isFollowing) {
-        setInspectedFeedClub(null);
-      } else {
-        setInspectedFeedClub((prev) =>
-          prev
-            ? { ...prev, isFollowing: res.data.isFollowing, followerCount: res.data.followerCount }
-            : null
-        );
-      }
+    const body = {
+      title: eventTitle.trim(),
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+      location: eventLocation.trim(),
+      description: eventDescription.trim(),
+    };
+
+    const route = editingEventId ? `api/events/${encodeURIComponent(editingEventId)}` : "api/events";
+    const method = editingEventId ? "PATCH" : "POST";
+
+    const res = await apiFetch<unknown>(route, { method, body });
+    setSavingEvent(false);
+
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not save event.");
+      return;
     }
-    if (!res.data.isFollowing && activeClubFilter?.id === clubId) {
-      setActiveClubFilter(null);
-    }
-    setBannerStatus(res.data.isFollowing ? "Followed club." : "Unfollowed club.");
-    setReloadKey((k) => k + 1);
+
+    setShowEventForm(false);
+    setEditingEventId(null);
+    setBannerStatus(editingEventId ? "Event updated." : "Event created.");
     await refreshEvents();
   }
 
-  function handleOpenDetailsOnly(event: EventItem) {
-    setSurveyEvent(null);
-    setActiveSurvey(null);
-    setDetailsEvent(event);
-  }
-
-  function handleOpenSurveyOnly(event: EventItem) {
-    const available = openSurveysByEvent[event.id];
-    if (!available || answeredEventIds[event.id]) return;
-    setDetailsEvent(null);
-    setSurveyEvent(event);
-    setActiveSurvey(available);
-    setAnswers({});
-  }
-
-  function handleSingleAnswer(questionId: string, value: string) {
-    setAnswers((prev) => ({ ...prev, [questionId]: value }));
-  }
-
-  function handleMultiAnswer(questionId: string, option: string, checked: boolean) {
-    setAnswers((prev) => {
-      const current = Array.isArray(prev[questionId]) ? (prev[questionId] as string[]) : [];
-      if (checked) {
-        return { ...prev, [questionId]: Array.from(new Set([...current, option])) };
-      }
-      return { ...prev, [questionId]: current.filter((item) => item !== option) };
+  async function handleDeleteEvent(
+    eventId: string,
+    refreshEvents: () => Promise<void>,
+    setBannerStatus: (msg: string) => void,
+    setBannerError: (msg: string) => void
+  ) {
+    setBannerError("");
+    const res = await apiFetch<null>(`api/events/${encodeURIComponent(eventId)}`, {
+      method: "DELETE",
     });
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not delete event.");
+      return;
+    }
+    if (activeSurveyEvent?.id === eventId) setActiveSurveyEvent(null);
+    setBannerStatus("Event deleted.");
+    await refreshEvents();
   }
 
-  async function handleSubmitSurvey(
+  async function fetchSurveyResults(eventId: string) {
+    const res = await apiFetch<SurveyResultsData>(
+      `api/events/${encodeURIComponent(eventId)}/survey/results`
+    );
+    setSurveyResults(res.ok && res.data ? res.data : null);
+  }
+
+  async function openEventSurveyPanel(event: EventItem, panelMode: "edit" | "results") {
+    setShowEventForm(false);
+    setActiveSurveyEvent(event);
+    setSurveyMode(panelMode);
+    setExistingSurvey(null);
+    setSurveyResults(null);
+    setLoadingSurveyPanel(true);
+
+    const surveyRes = await apiFetch<unknown>(`api/events/${encodeURIComponent(event.id)}/survey`);
+    if (surveyRes.ok && surveyRes.data) {
+      const parsed = toDisplaySurvey(surveyRes.data);
+      setExistingSurvey(parsed);
+      if (parsed) {
+        setSurveyTitle(parsed.title);
+        setDraftQuestions(
+          parsed.questions.length > 0
+            ? parsed.questions.map((q) => ({
+                id: q.id,
+                text: q.text,
+                type: q.type,
+                optionsText: q.options.join(", "),
+                required: q.required,
+              }))
+            : [{ text: "", type: "text", optionsText: "", required: true }]
+        );
+        if (panelMode === "results" || parsed.status === "open" || parsed.status === "closed") {
+          await fetchSurveyResults(event.id);
+        }
+      }
+    } else {
+      setSurveyTitle("");
+      setDraftQuestions([{ text: "", type: "text", optionsText: "", required: true }]);
+      if (panelMode === "results") {
+        await fetchSurveyResults(event.id);
+      }
+    }
+
+    setLoadingSurveyPanel(false);
+  }
+
+  async function handleSaveSurvey(
+    targetStatus: "draft" | "open",
+    setBannerStatus: (msg: string) => void,
+    setBannerError: (msg: string) => void
+  ) {
+    if (!activeSurveyEvent) return;
+    if (!surveyTitle.trim()) {
+      setBannerError("Survey title is required.");
+      return;
+    }
+
+    const questions = draftQuestions.map((q) => ({
+      ...(q.id ? { id: q.id } : {}),
+      text: q.text.trim(),
+      type: q.type,
+      options:
+        q.type === "text"
+          ? []
+          : q.optionsText
+              .split(",")
+              .map((opt) => opt.trim())
+              .filter(Boolean),
+      required: q.required,
+    }));
+
+    setSavingSurvey(true);
+    setBannerError("");
+
+    const isUpdatingDraft = existingSurvey?.status === "draft";
+    const res = await apiFetch<unknown>(
+      `api/events/${encodeURIComponent(activeSurveyEvent.id)}/survey`,
+      {
+        method: isUpdatingDraft ? "PATCH" : "POST",
+        body: {
+          status: targetStatus,
+          title: surveyTitle.trim(),
+          questions,
+        },
+      }
+    );
+
+    setSavingSurvey(false);
+
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not save survey.");
+      return;
+    }
+
+    setExistingSurvey(toDisplaySurvey(res.data));
+    setBannerStatus(
+      targetStatus === "open"
+        ? "Survey published and open for responses."
+        : "Survey saved as draft."
+    );
+    if (targetStatus === "open") {
+      await fetchSurveyResults(activeSurveyEvent.id);
+    }
+  }
+
+  async function handleCloseSurvey(
+    setBannerStatus: (msg: string) => void,
+    setBannerError: (msg: string) => void
+  ) {
+    if (!activeSurveyEvent) return;
+    setSavingSurvey(true);
+    setBannerError("");
+
+    const res = await apiFetch<unknown>(
+      `api/events/${encodeURIComponent(activeSurveyEvent.id)}/survey`,
+      {
+        method: "PATCH",
+        body: { status: "closed" },
+      }
+    );
+
+    setSavingSurvey(false);
+
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not close survey.");
+      return;
+    }
+
+    setExistingSurvey(toDisplaySurvey(res.data));
+    setBannerStatus("Survey closed.");
+    await fetchSurveyResults(activeSurveyEvent.id);
+  }
+
+  async function handleUpdateClubProfile(
     e: FormEvent<HTMLFormElement>,
+    refreshProfile: () => Promise<void>,
     setBannerStatus: (msg: string) => void,
     setBannerError: (msg: string) => void
   ) {
     e.preventDefault();
-    if (!surveyEvent || !activeSurvey) return;
-
-    const payloadAnswers = activeSurvey.questions
-      .map((q) => {
-        const val = answers[q.id];
-        if (q.type === "multiple_choice") {
-          const arr = Array.isArray(val) ? val : [];
-          return arr.length > 0 ? { questionId: q.id, value: arr } : null;
-        }
-        const str = typeof val === "string" ? val.trim() : "";
-        return str ? { questionId: q.id, value: str } : null;
-      })
-      .filter((item): item is { questionId: string; value: string | string[] } => item !== null);
-
-    setSubmittingSurvey(true);
     setBannerError("");
+    setSavingProfile(true);
 
-    const completedEventId = surveyEvent.id;
-    const res = await apiFetch<null>(
-      `api/events/${encodeURIComponent(completedEventId)}/survey/responses`,
-      {
-        method: "POST",
-        body: { answers: payloadAnswers },
-      }
-    );
+    const res = await apiFetch<unknown>("api/users/profile", {
+      method: "PATCH",
+      body: {
+        name: editClubName.trim(),
+        description: editClubDesc.trim(),
+      },
+    });
 
-    setSubmittingSurvey(false);
+    setSavingProfile(false);
 
-    // If submitted successfully OR backend reports 409 already answered, lock it out permanently in UI
-    if (res.ok || res.status === 409) {
-      setAnsweredEventIds((prev) => ({ ...prev, [completedEventId]: true }));
-      setOpenSurveysByEvent((prev) => {
-        const next = { ...prev };
-        delete next[completedEventId];
-        return next;
-      });
-      setSurveyEvent(null);
-      setActiveSurvey(null);
-      setAnswers({});
-      setBannerStatus(
-        res.ok
-          ? "Thank you! Your survey response has been submitted."
-          : "You have already submitted a response for this survey."
-      );
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not update club profile.");
       return;
     }
 
-    setBannerError(res.error ?? "Could not submit survey response.");
+    setBannerStatus("Club profile updated.");
+    await refreshProfile();
   }
 
-  const memoFilter = useMemo(() => activeClubFilter, [activeClubFilter]);
+  const canEditSurvey = !existingSurvey || existingSurvey.status === "draft";
 
   return (
     <DashboardShell
-      mode="student"
-      heading="WHAT'S HAPPENING"
-      reloadKey={reloadKey}
-      activeClubFilter={memoFilter}
-      onClearClubFilter={() => setActiveClubFilter(null)}
-      renderFeedTop={({ events, clubs, refreshEvents, setBannerStatus, setBannerError }) => {
-        if (!sameEventIds(events, feedEventsList)) {
-          queueMicrotask(() => setFeedEventsList(events));
-        }
+      mode="club"
+      heading="CLUB DASHBOARD"
+      renderFeedTop={() => (
+        <div style={{ ...styles.darkPanel, marginBottom: "1rem" }}>
+          <h2 style={{ ...styles.title, color: "#FFCC00", marginBottom: "0.5rem" }}>
+            CLUB MANAGEMENT
+          </h2>
+          <p style={{ margin: "0 0 1rem 0" }}>
+            Create events and manage each event&apos;s survey and responses below.
+          </p>
+          <button type="button" onClick={openCreateEventForm} style={dashboardLayout.uniformBtnLight}>
+            + CREATE NEW EVENT
+          </button>
+        </div>
+      )}
+      renderFeedExtra={({ refreshEvents, setBannerStatus, setBannerError }) => (
+        <>
+          {showEventForm && (
+            <form
+              onSubmit={(e) =>
+                void handleSaveEvent(e, refreshEvents, setBannerStatus, setBannerError)
+              }
+              style={{ ...styles.panel, ...dashboardLayout.formCard }}
+            >
+              <h2 style={styles.title}>{editingEventId ? "EDIT EVENT" : "CREATE NEW EVENT"}</h2>
 
-        const followedClubs = clubs.filter((c) => c.isFollowing);
-        return (
-          <>
-            <div style={{ ...styles.panel, padding: "0.75rem 1rem", marginBottom: "1rem" }}>
-              <div style={styles.label}>FOLLOWED CLUBS</div>
-              {followedClubs.length === 0 ? (
-                <p style={{ ...styles.subtitle, marginTop: "0.4rem" }}>
-                  No followed clubs yet. Visit Following to discover clubs.
-                </p>
-              ) : (
-                <div style={dashboardLayout.storyStrip}>
-                  {followedClubs.map((club) => {
-                    const isSelected = activeClubFilter?.id === club.id;
-                    return (
-                      <button
-                        key={club.id}
-                        type="button"
-                        onClick={() => {
-                          setInspectedFeedClub(club);
-                          setActiveClubFilter(club);
-                        }}
-                        style={{
-                          ...dashboardLayout.storyPill,
-                          ...(isSelected
-                            ? dashboardLayout.uniformBtn
-                            : dashboardLayout.uniformBtnLight),
-                        }}
-                      >
-                        {club.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+              <div style={dashboardLayout.rightAlignedBlock}>
+                <label style={{ ...styles.label, width: "100%" }}>
+                  TITLE
+                  <input
+                    type="text"
+                    value={eventTitle}
+                    onChange={(e) => setEventTitle(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
+                </label>
 
-            {inspectedFeedClub && (
-              <div style={{ ...styles.panel, padding: "1.25rem", marginBottom: "1rem" }}>
-                <h2 style={styles.title}>{inspectedFeedClub.name}</h2>
-                <p style={styles.subtitle}>Followers: {inspectedFeedClub.followerCount}</p>
-                <p style={{ margin: "0.5rem 0 1rem 0", color: "#000000" }}>
-                  {inspectedFeedClub.description || "No club description provided."}
-                </p>
+                <div style={dashboardLayout.spacer} />
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  STARTS AT
+                  <input
+                    type="datetime-local"
+                    value={startsAtInput}
+                    onChange={(e) => handleStartsAtChange(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
+                  />
+                </label>
+
+                <div style={dashboardLayout.spacer} />
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  ENDS AT
+                  <input
+                    type="datetime-local"
+                    value={endsAtInput}
+                    onChange={(e) => setEndsAtInput(e.target.value)}
+                    required
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
+                  />
+                </label>
+
+                <div style={dashboardLayout.spacer} />
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  LOCATION
+                  <input
+                    type="text"
+                    value={eventLocation}
+                    onChange={(e) => setEventLocation(e.target.value)}
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
+                </label>
+
+                <div style={dashboardLayout.spacer} />
+
+                <label style={{ ...styles.label, width: "100%" }}>
+                  DESCRIPTION
+                  <textarea
+                    rows={3}
+                    value={eventDescription}
+                    onChange={(e) => setEventDescription(e.target.value)}
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                  />
+                </label>
+              </div>
+
+              <div style={dashboardLayout.row}>
+                <button type="submit" disabled={savingEvent} style={dashboardLayout.uniformBtn}>
+                  {savingEvent ? "SAVING..." : editingEventId ? "SAVE CHANGES" : "PUBLISH EVENT"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEventForm(false);
+                    setEditingEventId(null);
+                  }}
+                  style={dashboardLayout.uniformBtnLight}
+                >
+                  CANCEL
+                </button>
+              </div>
+            </form>
+          )}
+
+          {activeSurveyEvent && (
+            <div style={{ ...styles.panel, ...dashboardLayout.formCard }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                <h2 style={styles.title}>SURVEY: {activeSurveyEvent.title}</h2>
                 <div style={dashboardLayout.row}>
                   <button
                     type="button"
-                    onClick={() =>
-                      void handleToggleFollowFromFeed(
-                        inspectedFeedClub.id,
-                        refreshEvents,
-                        setBannerStatus,
-                        setBannerError
-                      )
-                    }
-                    style={
-                      inspectedFeedClub.isFollowing
-                        ? dashboardLayout.uniformBtnLight
-                        : dashboardLayout.uniformBtn
-                    }
+                    onClick={() => void openEventSurveyPanel(activeSurveyEvent, "edit")}
+                    style={surveyMode === "edit" ? dashboardLayout.uniformBtn : dashboardLayout.uniformBtnLight}
                   >
-                    {inspectedFeedClub.isFollowing ? "UNFOLLOW" : "FOLLOW"}
+                    {existingSurvey?.status === "draft" ? "EDIT DRAFT" : "SURVEY SETUP"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setInspectedFeedClub(null)}
-                    style={dashboardLayout.uniformBtnLight}
+                    onClick={() => void openEventSurveyPanel(activeSurveyEvent, "results")}
+                    style={surveyMode === "results" ? dashboardLayout.uniformBtn : dashboardLayout.uniformBtnLight}
                   >
-                    CLOSE CLUB INFO
+                    VIEW RESPONSES
                   </button>
                 </div>
               </div>
-            )}
-          </>
-        );
-      }}
-      renderFeedExtra={({ setBannerStatus, setBannerError }) => (
-        <>
-          {/* Event Details Card (no survey inside) */}
-          {detailsEvent && (
-            <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
-              <h2 style={styles.title}>{detailsEvent.title}</h2>
-              <p style={styles.subtitle}>Hosted by: {detailsEvent.clubName}</p>
-              <p style={styles.subtitle}>Starts: {formatDateParts(detailsEvent.startsAt).full}</p>
-              <p style={styles.subtitle}>Ends: {formatDateParts(detailsEvent.endsAt).full}</p>
-              {detailsEvent.location && (
-                <p style={styles.subtitle}>Location: {detailsEvent.location}</p>
+
+              {loadingSurveyPanel ? (
+                <p style={styles.subtitle}>Loading survey...</p>
+              ) : (
+                <>
+                  <p style={{ ...styles.subtitle, textAlign: "right" }}>
+                    Status:{" "}
+                    <strong>{existingSurvey ? existingSurvey.status.toUpperCase() : "NO SURVEY YET"}</strong>
+                  </p>
+
+                  {surveyMode === "edit" && canEditSurvey && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                      <div style={dashboardLayout.rightAlignedBlock}>
+                        <label style={{ ...styles.label, width: "100%" }}>
+                          SURVEY TITLE
+                          <input
+                            type="text"
+                            value={surveyTitle}
+                            onChange={(e) => setSurveyTitle(e.target.value)}
+                            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                          />
+                        </label>
+                      </div>
+
+                      {draftQuestions.map((q, idx) => (
+                        <div
+                          key={q.id ?? idx}
+                          style={{
+                            border: "2px solid #000000",
+                            padding: "0.75rem",
+                            backgroundColor: "#FAFAFA",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "0.5rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span style={styles.label}>QUESTION {idx + 1}</span>
+                            {draftQuestions.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftQuestions((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                style={dashboardLayout.uniformBtnLight}
+                              >
+                                REMOVE
+                              </button>
+                            )}
+                          </div>
+
+                          <div style={dashboardLayout.rightAlignedBlock}>
+                            <input
+                              type="text"
+                              placeholder="Question text..."
+                              value={q.text}
+                              onChange={(e) =>
+                                setDraftQuestions((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item))
+                                )
+                              }
+                              style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                            />
+
+                            <select
+                              value={q.type}
+                              onChange={(e) =>
+                                setDraftQuestions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, type: e.target.value as QuestionType } : item
+                                  )
+                                )
+                              }
+                              style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
+                            >
+                              <option value="text">Text</option>
+                              <option value="single_choice">Single Choice</option>
+                              <option value="multiple_choice">Multiple Choice</option>
+                            </select>
+
+                            {q.type !== "text" && (
+                              <input
+                                type="text"
+                                placeholder="Options separated by commas"
+                                value={q.optionsText}
+                                onChange={(e) =>
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, optionsText: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                              />
+                            )}
+
+                            <label style={{ ...styles.subtitle, color: "#000000" }}>
+                              {`Required `}
+                              <input
+                                type="checkbox"
+                                checked={q.required}
+                                onChange={(e) =>
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, required: e.target.checked } : item
+                                    )
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+
+                      <div style={dashboardLayout.row}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftQuestions((prev) => [
+                              ...prev,
+                              { text: "", type: "text", optionsText: "", required: false },
+                            ])
+                          }
+                          style={dashboardLayout.uniformBtnLight}
+                        >
+                          + ADD QUESTION
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingSurvey}
+                          onClick={() => void handleSaveSurvey("draft", setBannerStatus, setBannerError)}
+                          style={dashboardLayout.uniformBtnLight}
+                        >
+                          {savingSurvey ? "SAVING..." : "SAVE DRAFT"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingSurvey}
+                          onClick={() => void handleSaveSurvey("open", setBannerStatus, setBannerError)}
+                          style={dashboardLayout.uniformBtn}
+                        >
+                          {savingSurvey ? "PUBLISHING..." : "PUBLISH SURVEY"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {surveyMode === "edit" && existingSurvey?.status === "open" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                      <p style={{ ...styles.subtitle, textAlign: "right" }}>
+                        This survey is currently open to students. Close it when finished collecting responses.
+                      </p>
+                      <div style={dashboardLayout.row}>
+                        <button
+                          type="button"
+                          disabled={savingSurvey}
+                          onClick={() => void handleCloseSurvey(setBannerStatus, setBannerError)}
+                          style={dashboardLayout.uniformBtn}
+                        >
+                          {savingSurvey ? "CLOSING..." : "CLOSE SURVEY"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {surveyMode === "results" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                      {existingSurvey?.status === "open" && (
+                        <div style={dashboardLayout.row}>
+                          <button
+                            type="button"
+                            disabled={savingSurvey}
+                            onClick={() => void handleCloseSurvey(setBannerStatus, setBannerError)}
+                            style={dashboardLayout.uniformBtn}
+                          >
+                            {savingSurvey ? "CLOSING..." : "CLOSE SURVEY"}
+                          </button>
+                        </div>
+                      )}
+
+                      {!surveyResults ? (
+                        <p style={{ ...styles.subtitle, textAlign: "right" }}>
+                          No published results available for this event yet.
+                        </p>
+                      ) : (
+                        <div
+                          style={{
+                            border: "2px solid #000000",
+                            padding: "1rem",
+                            backgroundColor: "#FAFAFA",
+                          }}
+                        >
+                          <h3 style={styles.title}>
+                            {surveyResults.title} ({surveyResults.responseCount} responses)
+                          </h3>
+                          {surveyResults.questions.map((rq) => (
+                            <div key={rq.questionId} style={{ marginTop: "0.75rem", textAlign: "right" }}>
+                              <div>
+                                <strong>{rq.text}</strong> ({rq.answeredCount} answered)
+                              </div>
+                              {rq.type === "text" ? (
+                                <ul style={{ listStyle: "none", padding: 0, margin: "0.25rem 0 0 0" }}>
+                                  {(rq.answers ?? []).length === 0 ? (
+                                    <li style={styles.subtitle}>No text answers yet.</li>
+                                  ) : (
+                                    (rq.answers ?? []).map((ans, i) => <li key={i}>{ans}</li>)
+                                  )}
+                                </ul>
+                              ) : (
+                                <ul style={{ listStyle: "none", padding: 0, margin: "0.25rem 0 0 0" }}>
+                                  {(rq.options ?? []).map((opt) => (
+                                    <li key={opt.label}>
+                                      {opt.label}: <strong>{opt.count}</strong>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
-              <p style={{ margin: "0.75rem 0 1rem 0", color: "#000000" }}>
-                {detailsEvent.description || "No description provided."}
-              </p>
 
               <div style={dashboardLayout.row}>
-                {openSurveysByEvent[detailsEvent.id] && !answeredEventIds[detailsEvent.id] && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSurveyOnly(detailsEvent)}
-                    style={dashboardLayout.uniformBtn}
-                  >
-                    ANSWER SURVEY →
-                  </button>
-                )}
                 <button
                   type="button"
-                  onClick={() => setDetailsEvent(null)}
+                  onClick={() => setActiveSurveyEvent(null)}
                   style={dashboardLayout.uniformBtnLight}
                 >
-                  CLOSE DETAILS
+                  CLOSE SURVEY PANEL
                 </button>
               </div>
             </div>
           )}
-
-          {/* Dedicated Survey Card (only shown while answering an unanswered open survey) */}
-          {surveyEvent && activeSurvey && !answeredEventIds[surveyEvent.id] && (
-            <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
-              <h2 style={styles.title}>SURVEY: {activeSurvey.title}</h2>
-              <p style={styles.subtitle}>
-                Event: {surveyEvent.title} ({surveyEvent.clubName})
-              </p>
-
-              <hr style={{ border: "1px solid #000000", margin: "1rem 0" }} />
-
-              <form
-                onSubmit={(e) => void handleSubmitSurvey(e, setBannerStatus, setBannerError)}
-                style={styles.form}
-              >
-                <div style={dashboardLayout.rightAlignedBlock}>
-                  {activeSurvey.questions.map((q) => {
-                    const currentVal = answers[q.id];
-                    return (
-                      <div
-                        key={q.id}
-                        style={{ ...styles.inputGroup, width: "100%", alignItems: "flex-end" }}
-                      >
-                        <label style={styles.label}>
-                          {q.text} {q.required ? "*" : ""}
-                        </label>
-                        {q.type === "text" && (
-                          <input
-                            type="text"
-                            required={q.required}
-                            value={typeof currentVal === "string" ? currentVal : ""}
-                            onChange={(e) => handleSingleAnswer(q.id, e.target.value)}
-                            style={{
-                              ...styles.input,
-                              width: "100%",
-                              boxSizing: "border-box",
-                              textAlign: "right",
-                            }}
-                          />
-                        )}
-                        {q.type === "single_choice" &&
-                          q.options.map((opt) => (
-                            <label key={opt} style={{ ...styles.subtitle, color: "#000000" }}>
-                              {`${opt} `}
-                              <input
-                                type="radio"
-                                name={`q-${q.id}`}
-                                value={opt}
-                                checked={currentVal === opt}
-                                onChange={() => handleSingleAnswer(q.id, opt)}
-                              />
-                            </label>
-                          ))}
-                        {q.type === "multiple_choice" &&
-                          q.options.map((opt) => {
-                            const selectedList = Array.isArray(currentVal) ? currentVal : [];
-                            return (
-                              <label key={opt} style={{ ...styles.subtitle, color: "#000000" }}>
-                                {`${opt} `}
-                                <input
-                                  type="checkbox"
-                                  checked={selectedList.includes(opt)}
-                                  onChange={(e) => handleMultiAnswer(q.id, opt, e.target.checked)}
-                                />
-                              </label>
-                            );
-                          })}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div style={dashboardLayout.row}>
-                  <button
-                    type="submit"
-                    disabled={submittingSurvey}
-                    style={dashboardLayout.uniformBtn}
-                  >
-                    {submittingSurvey ? "SUBMITTING..." : "SUBMIT SURVEY"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSurveyEvent(null);
-                      setActiveSurvey(null);
-                      setAnswers({});
-                    }}
-                    style={dashboardLayout.uniformBtnLight}
-                  >
-                    CANCEL
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
         </>
       )}
-      renderEventActions={(event) => {
-        const hasOpenUnansweredSurvey =
-          Boolean(openSurveysByEvent[event.id]) && !answeredEventIds[event.id];
+      renderEventActions={(event, { refreshEvents, setBannerStatus, setBannerError }) => (
+        <>
+          <button
+            type="button"
+            onClick={() => void openEventSurveyPanel(event, "edit")}
+            style={styles.buttonDark}
+          >
+            ADD / EDIT SURVEY
+          </button>
+          <button
+            type="button"
+            onClick={() => void openEventSurveyPanel(event, "results")}
+            style={dashboardLayout.uniformBtnLight}
+          >
+            VIEW RESPONSES
+          </button>
+          <button
+            type="button"
+            onClick={() => openEditEventForm(event)}
+            style={styles.buttonDark}
+          >
+            EDIT EVENT
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDeleteEvent(event.id, refreshEvents, setBannerStatus, setBannerError)}
+            style={dashboardLayout.uniformBtnLight}
+          >
+            DELETE
+          </button>
+        </>
+      )}
+      renderProfileExtra={({
+        profile,
+        followers,
+        loadingFollowers,
+        eventsCount,
+        refreshProfile,
+        setBannerStatus,
+        setBannerError,
+      }) => {
+        useEffect(() => {
+          if (profile?.user && !profileInitialized) {
+            setEditClubName(String(profile.user.name ?? ""));
+            setEditClubDesc(String(profile.user.description ?? ""));
+            setProfileInitialized(true);
+          }
+        }, [profile]);
 
         return (
-          <>
-            <button
-              type="button"
-              onClick={() => handleOpenDetailsOnly(event)}
-              style={{ ...dashboardLayout.uniformBtnLight, flex: 1 }}
+          <div style={dashboardLayout.rightAlignedBlock}>
+            <p style={styles.subtitle}>
+              Followers: {profile?.followerCount ?? followers.length} | Events:{" "}
+              {profile?.eventCount ?? eventsCount}
+            </p>
+            <div style={dashboardLayout.spacer} />
+            <form
+              onSubmit={(e) =>
+                void handleUpdateClubProfile(e, refreshProfile, setBannerStatus, setBannerError)
+              }
+              style={{ ...styles.form, width: "100%", alignItems: "flex-end" }}
             >
-              VIEW DETAILS
-            </button>
-            {hasOpenUnansweredSurvey && (
-              <button
-                type="button"
-                onClick={() => handleOpenSurveyOnly(event)}
-                style={{ ...dashboardLayout.uniformBtn, flex: 1 }}
-              >
-                ANSWER SURVEY →
+              <label style={{ ...styles.label, width: "100%" }}>
+                CLUB NAME
+                <input
+                  type="text"
+                  value={editClubName}
+                  onChange={(e) => setEditClubName(e.target.value)}
+                  required
+                  style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                />
+              </label>
+              <div style={dashboardLayout.spacer} />
+              <label style={{ ...styles.label, width: "100%" }}>
+                CLUB DESCRIPTION
+                <textarea
+                  rows={3}
+                  value={editClubDesc}
+                  onChange={(e) => setEditClubDesc(e.target.value)}
+                  style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                />
+              </label>
+              <div style={dashboardLayout.spacer} />
+              <button type="submit" disabled={savingProfile} style={dashboardLayout.uniformBtn}>
+                {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
               </button>
-            )}
-          </>
+            </form>
+
+            <div style={dashboardLayout.spacer} />
+
+            <div style={{ width: "100%", textAlign: "right" }}>
+              <h3 style={{ ...styles.title, textAlign: "left" }}>
+                FOLLOWERS ({followers.length})
+              </h3>
+              {loadingFollowers ? (
+                <p style={styles.subtitle}>Loading followers...</p>
+              ) : followers.length === 0 ? (
+                <p style={styles.subtitle}>No followers yet.</p>
+              ) : (
+                <ul style={{ listStyle: "none", padding: 0, margin: "0.5rem 0 0 0" }}>
+                  {followers.map((f) => (
+                    <li key={f.id} style={styles.subtitle}>
+                      {f.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
         );
       }}
     />
