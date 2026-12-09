@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ComponentProps, type FormEvent } from "react";
 import DashboardShell, { dashboardLayout } from "../components/DashboardShell";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -17,6 +17,121 @@ interface DraftQuestion {
   type: QuestionType;
   optionsText: string;
   required: boolean;
+}
+
+type ProfileExtraArgs = Parameters<
+  NonNullable<ComponentProps<typeof DashboardShell>["renderProfileExtra"]>
+>[0];
+
+// Hooks can't be called inside a render-prop callback: DashboardShell runs that
+// callback during its own render, only while the Profile tab is open, so the hook
+// count of DashboardShell changes when you switch tabs and React crashes the page.
+// Rendering this as a real component gives its hooks a stable home.
+function ClubProfileExtra({
+  profile,
+  followers,
+  loadingFollowers,
+  eventsCount,
+  refreshProfile,
+  setBannerStatus,
+  setBannerError,
+}: ProfileExtraArgs) {
+  const [editClubName, setEditClubName] = useState("");
+  const [editClubDesc, setEditClubDesc] = useState("");
+  const [profileInitialized, setProfileInitialized] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    if (profile?.user && !profileInitialized) {
+      setEditClubName(String(profile.user.name ?? ""));
+      setEditClubDesc(String(profile.user.description ?? ""));
+      setProfileInitialized(true);
+    }
+  }, [profile, profileInitialized]);
+
+  async function handleUpdateClubProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBannerError("");
+    setSavingProfile(true);
+
+    const res = await apiFetch<unknown>("api/users/profile", {
+      method: "PATCH",
+      body: {
+        name: editClubName.trim(),
+        description: editClubDesc.trim(),
+      },
+    });
+
+    setSavingProfile(false);
+
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not update club profile.");
+      return;
+    }
+
+    setBannerStatus("Club profile updated.");
+    await refreshProfile();
+  }
+
+  return (
+    <div style={dashboardLayout.rightAlignedBlock}>
+      <p style={styles.subtitle}>
+        Followers: {profile?.followerCount ?? followers.length} | Events:{" "}
+        {profile?.eventCount ?? eventsCount}
+      </p>
+      <div style={dashboardLayout.spacer} />
+      <form
+        onSubmit={(e) => void handleUpdateClubProfile(e)}
+        style={{ ...styles.form, width: "100%", alignItems: "flex-end" }}
+      >
+        <label style={{ ...styles.label, width: "100%" }}>
+          CLUB NAME
+          <input
+            type="text"
+            value={editClubName}
+            onChange={(e) => setEditClubName(e.target.value)}
+            required
+            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+          />
+        </label>
+        <div style={dashboardLayout.spacer} />
+        <label style={{ ...styles.label, width: "100%" }}>
+          CLUB DESCRIPTION
+          <textarea
+            rows={3}
+            value={editClubDesc}
+            onChange={(e) => setEditClubDesc(e.target.value)}
+            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+          />
+        </label>
+        <div style={dashboardLayout.spacer} />
+        <button type="submit" disabled={savingProfile} style={dashboardLayout.uniformBtn}>
+          {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
+        </button>
+      </form>
+
+      <div style={dashboardLayout.spacer} />
+
+      <div style={{ width: "100%", textAlign: "right" }}>
+        <h3 style={{ ...styles.title, textAlign: "left" }}>
+          FOLLOWERS ({followers.length})
+        </h3>
+        {loadingFollowers ? (
+          <p style={styles.subtitle}>Loading followers...</p>
+        ) : followers.length === 0 ? (
+          <p style={styles.subtitle}>No followers yet.</p>
+        ) : (
+          <ul style={{ listStyle: "none", padding: 0, margin: "0.5rem 0 0 0" }}>
+            {followers.map((f) => (
+              <li key={f.id} style={styles.subtitle}>
+                {f.name}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function ClubDashPage() {
@@ -41,12 +156,6 @@ export default function ClubDashPage() {
   const [surveyResults, setSurveyResults] = useState<SurveyResultsData | null>(null);
   const [loadingSurveyPanel, setLoadingSurveyPanel] = useState(false);
   const [savingSurvey, setSavingSurvey] = useState(false);
-
-  // Club profile edit state
-  const [editClubName, setEditClubName] = useState("");
-  const [editClubDesc, setEditClubDesc] = useState("");
-  const [profileInitialized, setProfileInitialized] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
 
   function handleStartsAtChange(nextStart: string) {
     setStartsAtInput((prevStart) => {
@@ -274,35 +383,6 @@ export default function ClubDashPage() {
     setExistingSurvey(toDisplaySurvey(res.data));
     setBannerStatus("Survey closed.");
     await fetchSurveyResults(activeSurveyEvent.id);
-  }
-
-  async function handleUpdateClubProfile(
-    e: FormEvent<HTMLFormElement>,
-    refreshProfile: () => Promise<void>,
-    setBannerStatus: (msg: string) => void,
-    setBannerError: (msg: string) => void
-  ) {
-    e.preventDefault();
-    setBannerError("");
-    setSavingProfile(true);
-
-    const res = await apiFetch<unknown>("api/users/profile", {
-      method: "PATCH",
-      body: {
-        name: editClubName.trim(),
-        description: editClubDesc.trim(),
-      },
-    });
-
-    setSavingProfile(false);
-
-    if (!res.ok) {
-      setBannerError(res.error ?? "Could not update club profile.");
-      return;
-    }
-
-    setBannerStatus("Club profile updated.");
-    await refreshProfile();
   }
 
   const canEditSurvey = !existingSurvey || existingSurvey.status === "draft";
@@ -708,85 +788,7 @@ export default function ClubDashPage() {
           </button>
         </>
       )}
-      renderProfileExtra={({
-        profile,
-        followers,
-        loadingFollowers,
-        eventsCount,
-        refreshProfile,
-        setBannerStatus,
-        setBannerError,
-      }) => {
-        useEffect(() => {
-          if (profile?.user && !profileInitialized) {
-            setEditClubName(String(profile.user.name ?? ""));
-            setEditClubDesc(String(profile.user.description ?? ""));
-            setProfileInitialized(true);
-          }
-        }, [profile]);
-
-        return (
-          <div style={dashboardLayout.rightAlignedBlock}>
-            <p style={styles.subtitle}>
-              Followers: {profile?.followerCount ?? followers.length} | Events:{" "}
-              {profile?.eventCount ?? eventsCount}
-            </p>
-            <div style={dashboardLayout.spacer} />
-            <form
-              onSubmit={(e) =>
-                void handleUpdateClubProfile(e, refreshProfile, setBannerStatus, setBannerError)
-              }
-              style={{ ...styles.form, width: "100%", alignItems: "flex-end" }}
-            >
-              <label style={{ ...styles.label, width: "100%" }}>
-                CLUB NAME
-                <input
-                  type="text"
-                  value={editClubName}
-                  onChange={(e) => setEditClubName(e.target.value)}
-                  required
-                  style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
-                />
-              </label>
-              <div style={dashboardLayout.spacer} />
-              <label style={{ ...styles.label, width: "100%" }}>
-                CLUB DESCRIPTION
-                <textarea
-                  rows={3}
-                  value={editClubDesc}
-                  onChange={(e) => setEditClubDesc(e.target.value)}
-                  style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
-                />
-              </label>
-              <div style={dashboardLayout.spacer} />
-              <button type="submit" disabled={savingProfile} style={dashboardLayout.uniformBtn}>
-                {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
-              </button>
-            </form>
-
-            <div style={dashboardLayout.spacer} />
-
-            <div style={{ width: "100%", textAlign: "right" }}>
-              <h3 style={{ ...styles.title, textAlign: "left" }}>
-                FOLLOWERS ({followers.length})
-              </h3>
-              {loadingFollowers ? (
-                <p style={styles.subtitle}>Loading followers...</p>
-              ) : followers.length === 0 ? (
-                <p style={styles.subtitle}>No followers yet.</p>
-              ) : (
-                <ul style={{ listStyle: "none", padding: 0, margin: "0.5rem 0 0 0" }}>
-                  {followers.map((f) => (
-                    <li key={f.id} style={styles.subtitle}>
-                      {f.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        );
-      }}
+      renderProfileExtra={(args) => <ClubProfileExtra {...args} />}
     />
   );
 }
