@@ -91,7 +91,7 @@ function ClubProfileExtra({
             value={editClubName}
             onChange={(e) => setEditClubName(e.target.value)}
             required
-            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "left" }}
           />
         </label>
         <div style={dashboardLayout.spacer} />
@@ -101,7 +101,7 @@ function ClubProfileExtra({
             rows={3}
             value={editClubDesc}
             onChange={(e) => setEditClubDesc(e.target.value)}
-            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+            style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "left" }}
           />
         </label>
         <div style={dashboardLayout.spacer} />
@@ -112,7 +112,7 @@ function ClubProfileExtra({
 
       <div style={dashboardLayout.spacer} />
 
-      <div style={{ width: "100%", textAlign: "right" }}>
+      <div style={{ width: "100%", textAlign: "left" }}>
         <h3 style={{ ...styles.title, textAlign: "left" }}>
           FOLLOWERS ({followers.length})
         </h3>
@@ -423,7 +423,7 @@ export default function ClubDashPage() {
                     value={eventTitle}
                     onChange={(e) => setEventTitle(e.target.value)}
                     required
-                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
+                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "left" }}
                   />
                 </label>
 
