@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import PasswordChange from "./PasswordChange";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -93,9 +94,6 @@ export default function DashboardShell({
   const [followers, setFollowers] = useState<FollowerItem[]>([]);
   const [loadingFollowers, setLoadingFollowers] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [changingPassword, setChangingPassword] = useState(false);
 
   function clearBanners() {
     setErrorMsg("");
@@ -244,33 +242,6 @@ export default function DashboardShell({
     if (mode === "club") {
       void loadFollowers();
     }
-  }
-
-  async function handleChangePassword(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    clearBanners();
-
-    if (newPassword !== confirmPassword) {
-      setErrorMsg("New passwords do not match.");
-      return;
-    }
-
-    setChangingPassword(true);
-    const res = await apiFetch<null>("api/users/password", {
-      method: "PATCH",
-      body: { currentPassword, newPassword },
-    });
-    setChangingPassword(false);
-
-    if (!res.ok) {
-      setErrorMsg(res.error ?? "Could not change password.");
-      return;
-    }
-
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setStatusMsg("Password updated successfully.");
   }
 
   useEffect(() => {
@@ -629,53 +600,52 @@ export default function DashboardShell({
             <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
 
             <h3 style={styles.title}>CHANGE PASSWORD</h3>
-            <form onSubmit={handleChangePassword} style={{ ...styles.form, marginTop: "0.75rem" }}>
-              <div style={dashboardLayout.rightAlignedBlock}>
-                <label style={{ ...styles.label, width: "100%" }}>
-                  CURRENT PASSWORD
-                  <input
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    required
-                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
-                  />
-                </label>
-                <div style={dashboardLayout.spacer} />
-                <label style={{ ...styles.label, width: "100%" }}>
-                  NEW PASSWORD (MIN 8 CHARACTERS)
-                  <input
-                    type="password"
-                    minLength={8}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
-                  />
-                </label>
-                <div style={dashboardLayout.spacer} />
-                <label style={{ ...styles.label, width: "100%" }}>
-                  CONFIRM NEW PASSWORD
-                  <input
-                    type="password"
-                    minLength={8}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    style={{ ...styles.input, width: "100%", boxSizing: "border-box", textAlign: "right" }}
-                  />
-                </label>
-              </div>
-              <div style={dashboardLayout.spacer} />
-              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
-                <button type="button" onClick={handleLogout} style={dashboardLayout.uniformBtnLight}>
+            <PasswordChange
+              topFields={
+                <>
+                  <label style={{ ...styles.label, width: "100%" }}>
+                    CURRENT PASSWORD
+                    <input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      required
+                      style={{
+                        ...styles.input,
+                        width: "100%",
+                        boxSizing: "border-box",
+                        textAlign: "right",
+                      }}
+                    />
+                  </label>
+                  <div style={dashboardLayout.spacer} />
+                </>
+              }
+              onValidationError={(msg) => setErrorMsg(msg)}
+              onSubmitPasswords={async ({ newPassword: nextPwd }) => {
+                clearBanners();
+                const res = await apiFetch<null>("api/users/password", {
+                  method: "PATCH",
+                  body: { currentPassword, newPassword: nextPwd },
+                });
+                if (!res.ok) {
+                  setErrorMsg(res.error ?? "Could not change password.");
+                  return false;
+                }
+                setCurrentPassword("");
+                setStatusMsg("Password updated successfully.");
+                return true;
+              }}
+              leftAction={
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  style={dashboardLayout.uniformBtnLight}
+                >
                   LOG OUT
                 </button>
-                <button type="submit" disabled={changingPassword} style={dashboardLayout.uniformBtn}>
-                  {changingPassword ? "UPDATING..." : "UPDATE PASSWORD"}
-                </button>
-              </div>
-            </form>
+              }
+            />
           </div>
         </section>
       )}

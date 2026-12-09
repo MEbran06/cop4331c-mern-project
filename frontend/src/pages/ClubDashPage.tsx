@@ -6,7 +6,6 @@ import {
   toDatetimeLocalValue,
   toDisplaySurvey,
   type EventItem,
-  type ProfileData,
   type QuestionType,
   type SurveyData,
   type SurveyResultsData,
@@ -44,17 +43,10 @@ export default function ClubDashPage() {
   const [savingSurvey, setSavingSurvey] = useState(false);
 
   // Club profile edit state
-  const [loadedProfile, setLoadedProfile] = useState<ProfileData | null>(null);
   const [editClubName, setEditClubName] = useState("");
   const [editClubDesc, setEditClubDesc] = useState("");
+  const [profileInitialized, setProfileInitialized] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
-
-  useEffect(() => {
-    if (loadedProfile?.user) {
-      setEditClubName(String(loadedProfile.user.name ?? ""));
-      setEditClubDesc(String(loadedProfile.user.description ?? ""));
-    }
-  }, [loadedProfile]);
 
   function handleStartsAtChange(nextStart: string) {
     setStartsAtInput((prevStart) => {
@@ -725,9 +717,13 @@ export default function ClubDashPage() {
         setBannerStatus,
         setBannerError,
       }) => {
-        if (profile && profile !== loadedProfile) {
-          queueMicrotask(() => setLoadedProfile(profile));
-        }
+        useEffect(() => {
+          if (profile?.user && !profileInitialized) {
+            setEditClubName(String(profile.user.name ?? ""));
+            setEditClubDesc(String(profile.user.description ?? ""));
+            setProfileInitialized(true);
+          }
+        }, [profile]);
 
         return (
           <div style={dashboardLayout.rightAlignedBlock}>

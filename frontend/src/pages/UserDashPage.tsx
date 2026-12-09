@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import DashboardShell, { dashboardLayout } from "../components/DashboardShell";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -10,17 +10,95 @@ import {
   type SurveyData,
 } from "../utils/dashboardHelpers";
 
+function hasAlreadyAnsweredSurvey(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const obj = raw as Record<string, unknown>;
+  const inner =
+    obj.survey && typeof obj.survey === "object"
+      ? (obj.survey as Record<string, unknown>)
+      : obj;
+
+  return Boolean(
+    obj.completed ||
+      inner.completed ||
+      obj.hasSubmitted ||
+      obj.submitted ||
+      obj.alreadySubmitted ||
+      obj.hasResponded ||
+      obj.userResponse ||
+      obj.myResponse ||
+      inner.hasSubmitted ||
+      inner.submitted ||
+      inner.alreadySubmitted ||
+      inner.hasResponded
+  );
+}
 export default function UserDashPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [activeClubFilter, setActiveClubFilter] = useState<ClubItem | null>(null);
   const [inspectedFeedClub, setInspectedFeedClub] = useState<ClubItem | null>(null);
 
-  const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
-  const [survey, setSurvey] = useState<SurveyData | null>(null);
-  const [loadingSurvey, setLoadingSurvey] = useState(false);
+  // Separate modals/panels: Event Details vs. Survey Answering
+  const [detailsEvent, setDetailsEvent] = useState<EventItem | null>(null);
+  const [surveyEvent, setSurveyEvent] = useState<EventItem | null>(null);
+  const [activeSurvey, setActiveSurvey] = useState<SurveyData | null>(null);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
-  const [surveyThankYou, setSurveyThankYou] = useState("");
   const [submittingSurvey, setSubmittingSurvey] = useState(false);
+
+  // Map of eventId -> open SurveyData (only populated for unanswered open surveys)
+  const [openSurveysByEvent, setOpenSurveysByEvent] = useState<Record<string, SurveyData>>({});
+  const [answeredEventIds, setAnsweredEventIds] = useState<Record<string, boolean>>({});
+  const [feedEventsList, setFeedEventsList] = useState<EventItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function checkEventSurveys() {
+      const unansweredEvents = feedEventsList.filter((ev) => !answeredEventIds[ev.id]);
+      if (unansweredEvents.length === 0) return;
+
+      const entries = await Promise.all(
+        unansweredEvents.map(async (ev) => {
+          const res = await apiFetch<unknown>(`api/events/${encodeURIComponent(ev.id)}/survey`);
+          if (!res.ok || !res.data) return [ev.id, null, false] as const;
+
+          const alreadyAnswered = hasAlreadyAnsweredSurvey(res.data);
+          const parsed = toDisplaySurvey(res.data);
+          if (alreadyAnswered || !parsed || parsed.status !== "open") {
+            return [ev.id, null, alreadyAnswered] as const;
+          }
+          return [ev.id, parsed, false] as const;
+        })
+      );
+
+      if (cancelled) return;
+
+      setOpenSurveysByEvent((prev) => {
+        const next = { ...prev };
+        for (const [eventId, surveyData] of entries) {
+          if (surveyData) {
+            next[eventId] = surveyData;
+          } else {
+            delete next[eventId];
+          }
+        }
+        return next;
+      });
+
+      setAnsweredEventIds((prev) => {
+        const next = { ...prev };
+        for (const [eventId, , alreadyAnswered] of entries) {
+          if (alreadyAnswered) next[eventId] = true;
+        }
+        return next;
+      });
+    }
+
+    void checkEventSurveys();
+    return () => {
+      cancelled = true;
+    };
+  }, [feedEventsList, answeredEventIds]);
 
   async function handleToggleFollowFromFeed(
     clubId: string,
@@ -56,18 +134,19 @@ export default function UserDashPage() {
     await refreshEvents();
   }
 
-  async function handleOpenEventDetails(event: EventItem) {
-    setSelectedEvent(event);
-    setSurvey(null);
-    setAnswers({});
-    setSurveyThankYou("");
-    setLoadingSurvey(true);
+  function handleOpenDetailsOnly(event: EventItem) {
+    setSurveyEvent(null);
+    setActiveSurvey(null);
+    setDetailsEvent(event);
+  }
 
-    const res = await apiFetch<unknown>(`api/events/${encodeURIComponent(event.id)}/survey`);
-    setLoadingSurvey(false);
-    if (res.ok && res.data) {
-      setSurvey(toDisplaySurvey(res.data));
-    }
+  function handleOpenSurveyOnly(event: EventItem) {
+    const available = openSurveysByEvent[event.id];
+    if (!available || answeredEventIds[event.id]) return;
+    setDetailsEvent(null);
+    setSurveyEvent(event);
+    setActiveSurvey(available);
+    setAnswers({});
   }
 
   function handleSingleAnswer(questionId: string, value: string) {
@@ -86,12 +165,13 @@ export default function UserDashPage() {
 
   async function handleSubmitSurvey(
     e: FormEvent<HTMLFormElement>,
+    setBannerStatus: (msg: string) => void,
     setBannerError: (msg: string) => void
   ) {
     e.preventDefault();
-    if (!selectedEvent || !survey) return;
+    if (!surveyEvent || !activeSurvey) return;
 
-    const payloadAnswers = survey.questions
+    const payloadAnswers = activeSurvey.questions
       .map((q) => {
         const val = answers[q.id];
         if (q.type === "multiple_choice") {
@@ -106,19 +186,37 @@ export default function UserDashPage() {
     setSubmittingSurvey(true);
     setBannerError("");
 
-    const res = await apiFetch<null>(`api/events/${encodeURIComponent(selectedEvent.id)}/survey/responses`, {
-      method: "POST",
-      body: { answers: payloadAnswers },
-    });
+    const completedEventId = surveyEvent.id;
+    const res = await apiFetch<null>(
+      `api/events/${encodeURIComponent(completedEventId)}/survey/responses`,
+      {
+        method: "POST",
+        body: { answers: payloadAnswers },
+      }
+    );
 
     setSubmittingSurvey(false);
-    if (!res.ok) {
-      setBannerError(res.error ?? "Could not submit survey response.");
+
+    // If submitted successfully OR backend reports 409 already answered, lock it out permanently in UI
+    if (res.ok || res.status === 409) {
+      setAnsweredEventIds((prev) => ({ ...prev, [completedEventId]: true }));
+      setOpenSurveysByEvent((prev) => {
+        const next = { ...prev };
+        delete next[completedEventId];
+        return next;
+      });
+      setSurveyEvent(null);
+      setActiveSurvey(null);
+      setAnswers({});
+      setBannerStatus(
+        res.ok
+          ? "Thank you! Your survey response has been submitted."
+          : "You have already submitted a response for this survey."
+      );
       return;
     }
 
-    setSurveyThankYou("Thank you! Your response has been submitted.");
-    setAnswers({});
+    setBannerError(res.error ?? "Could not submit survey response.");
   }
 
   const memoFilter = useMemo(() => activeClubFilter, [activeClubFilter]);
@@ -130,7 +228,11 @@ export default function UserDashPage() {
       reloadKey={reloadKey}
       activeClubFilter={memoFilter}
       onClearClubFilter={() => setActiveClubFilter(null)}
-      renderFeedTop={({ clubs, refreshEvents, setBannerStatus, setBannerError }) => {
+      renderFeedTop={({ events, clubs, refreshEvents, setBannerStatus, setBannerError }) => {
+        if (events !== feedEventsList) {
+          queueMicrotask(() => setFeedEventsList(events));
+        }
+
         const followedClubs = clubs.filter((c) => c.isFollowing);
         return (
           <>
@@ -154,7 +256,9 @@ export default function UserDashPage() {
                         }}
                         style={{
                           ...dashboardLayout.storyPill,
-                          ...(isSelected ? dashboardLayout.uniformBtn : dashboardLayout.uniformBtnLight),
+                          ...(isSelected
+                            ? dashboardLayout.uniformBtn
+                            : dashboardLayout.uniformBtnLight),
                         }}
                       >
                         {club.name}
@@ -204,36 +308,59 @@ export default function UserDashPage() {
           </>
         );
       }}
-      renderFeedExtra={({ setBannerError }) =>
-        selectedEvent ? (
-          <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
-            <h2 style={styles.title}>{selectedEvent.title}</h2>
-            <p style={styles.subtitle}>Hosted by: {selectedEvent.clubName}</p>
-            <p style={styles.subtitle}>Starts: {formatDateParts(selectedEvent.startsAt).full}</p>
-            <p style={styles.subtitle}>Ends: {formatDateParts(selectedEvent.endsAt).full}</p>
-            {selectedEvent.location && (
-              <p style={styles.subtitle}>Location: {selectedEvent.location}</p>
-            )}
-            <p style={{ margin: "0.75rem 0 1rem 0", color: "#000000" }}>
-              {selectedEvent.description || "No description provided."}
-            </p>
+      renderFeedExtra={({ setBannerStatus, setBannerError }) => (
+        <>
+          {/* Event Details Card (no survey inside) */}
+          {detailsEvent && (
+            <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
+              <h2 style={styles.title}>{detailsEvent.title}</h2>
+              <p style={styles.subtitle}>Hosted by: {detailsEvent.clubName}</p>
+              <p style={styles.subtitle}>Starts: {formatDateParts(detailsEvent.startsAt).full}</p>
+              <p style={styles.subtitle}>Ends: {formatDateParts(detailsEvent.endsAt).full}</p>
+              {detailsEvent.location && (
+                <p style={styles.subtitle}>Location: {detailsEvent.location}</p>
+              )}
+              <p style={{ margin: "0.75rem 0 1rem 0", color: "#000000" }}>
+                {detailsEvent.description || "No description provided."}
+              </p>
 
-            <hr style={{ border: "1px solid #000000", margin: "1rem 0" }} />
-
-            {loadingSurvey ? (
-              <p style={styles.subtitle}>Loading survey...</p>
-            ) : surveyThankYou ? (
-              <div style={{ ...styles.banner, backgroundColor: "#E6F4EA", marginBottom: "1rem" }}>
-                {surveyThankYou}
+              <div style={dashboardLayout.row}>
+                {openSurveysByEvent[detailsEvent.id] && !answeredEventIds[detailsEvent.id] && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSurveyOnly(detailsEvent)}
+                    style={dashboardLayout.uniformBtn}
+                  >
+                    ANSWER SURVEY →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailsEvent(null)}
+                  style={dashboardLayout.uniformBtnLight}
+                >
+                  CLOSE DETAILS
+                </button>
               </div>
-            ) : survey && survey.status === "open" ? (
+            </div>
+          )}
+
+          {/* Dedicated Survey Card (only shown while answering an unanswered open survey) */}
+          {surveyEvent && activeSurvey && !answeredEventIds[surveyEvent.id] && (
+            <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
+              <h2 style={styles.title}>SURVEY: {activeSurvey.title}</h2>
+              <p style={styles.subtitle}>
+                Event: {surveyEvent.title} ({surveyEvent.clubName})
+              </p>
+
+              <hr style={{ border: "1px solid #000000", margin: "1rem 0" }} />
+
               <form
-                onSubmit={(e) => void handleSubmitSurvey(e, setBannerError)}
+                onSubmit={(e) => void handleSubmitSurvey(e, setBannerStatus, setBannerError)}
                 style={styles.form}
               >
-                <h3 style={styles.title}>SURVEY: {survey.title}</h3>
                 <div style={dashboardLayout.rightAlignedBlock}>
-                  {survey.questions.map((q) => {
+                  {activeSurvey.questions.map((q) => {
                     const currentVal = answers[q.id];
                     return (
                       <div
@@ -288,43 +415,57 @@ export default function UserDashPage() {
                     );
                   })}
                 </div>
-                <button
-                  type="submit"
-                  disabled={submittingSurvey}
-                  style={dashboardLayout.uniformBtn}
-                >
-                  {submittingSurvey ? "SUBMITTING..." : "SUBMIT SURVEY"}
-                </button>
-              </form>
-            ) : (
-              <p style={styles.subtitle}>No open survey for this event.</p>
-            )}
 
-            <div style={{ marginTop: "1rem" }}>
+                <div style={dashboardLayout.row}>
+                  <button
+                    type="submit"
+                    disabled={submittingSurvey}
+                    style={dashboardLayout.uniformBtn}
+                  >
+                    {submittingSurvey ? "SUBMITTING..." : "SUBMIT SURVEY"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSurveyEvent(null);
+                      setActiveSurvey(null);
+                      setAnswers({});
+                    }}
+                    style={dashboardLayout.uniformBtnLight}
+                  >
+                    CANCEL
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </>
+      )}
+      renderEventActions={(event) => {
+        const hasOpenUnansweredSurvey =
+          Boolean(openSurveysByEvent[event.id]) && !answeredEventIds[event.id];
+
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() => handleOpenDetailsOnly(event)}
+              style={{ ...dashboardLayout.uniformBtnLight, flex: 1 }}
+            >
+              VIEW DETAILS
+            </button>
+            {hasOpenUnansweredSurvey && (
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedEvent(null);
-                  setSurvey(null);
-                  setSurveyThankYou("");
-                }}
-                style={dashboardLayout.uniformBtnLight}
+                onClick={() => handleOpenSurveyOnly(event)}
+                style={{ ...dashboardLayout.uniformBtn, flex: 1 }}
               >
-                CLOSE DETAILS
+                ANSWER SURVEY →
               </button>
-            </div>
-          </div>
-        ) : null
-      }
-      renderEventActions={(event) => (
-        <button
-          type="button"
-          onClick={() => void handleOpenEventDetails(event)}
-          style={{ ...dashboardLayout.uniformBtn, flex: 1 }}
-        >
-          VIEW DETAILS &amp; SURVEY →
-        </button>
-      )}
+            )}
+          </>
+        );
+      }}
     />
   );
 }
