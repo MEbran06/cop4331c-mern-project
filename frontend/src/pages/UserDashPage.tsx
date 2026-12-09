@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import DashboardShell, { dashboardLayout } from "../components/DashboardShell";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -33,6 +33,10 @@ function hasAlreadyAnsweredSurvey(raw: unknown): boolean {
       inner.hasResponded
   );
 }
+function sameEventIds(a: EventItem[], b: EventItem[]): boolean {
+  return a.length === b.length && a.every((ev, i) => ev.id === b[i].id);
+}
+
 export default function UserDashPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [activeClubFilter, setActiveClubFilter] = useState<ClubItem | null>(null);
@@ -50,16 +54,25 @@ export default function UserDashPage() {
   const [answeredEventIds, setAnsweredEventIds] = useState<Record<string, boolean>>({});
   const [feedEventsList, setFeedEventsList] = useState<EventItem[]>([]);
 
-  useEffect(() => {
-    let cancelled = false;
+  // Event ids whose survey we've already looked up. A ref (not state) so that
+  // recording a lookup never triggers a re-render or re-runs the effect below.
+  const checkedEventIds = useRef<Set<string>>(new Set());
 
+  useEffect(() => {
     async function checkEventSurveys() {
-      const unansweredEvents = feedEventsList.filter((ev) => !answeredEventIds[ev.id]);
-      if (unansweredEvents.length === 0) return;
+      // Only look up events we haven't checked yet. A 404 (event has no survey)
+      // still counts as "checked", so it is never requested again.
+      const toCheck = feedEventsList.filter((ev) => !checkedEventIds.current.has(ev.id));
+      if (toCheck.length === 0) return;
+      toCheck.forEach((ev) => checkedEventIds.current.add(ev.id));
 
       const entries = await Promise.all(
-        unansweredEvents.map(async (ev) => {
+        toCheck.map(async (ev) => {
           const res = await apiFetch<unknown>(`api/events/${encodeURIComponent(ev.id)}/survey`);
+
+          // Real failures (network/500) may be retried on a later events refresh;
+          // 404 just means "no survey" and is final.
+          if (!res.ok && res.status !== 404) checkedEventIds.current.delete(ev.id);
           if (!res.ok || !res.data) return [ev.id, null, false] as const;
 
           const alreadyAnswered = hasAlreadyAnsweredSurvey(res.data);
@@ -71,34 +84,37 @@ export default function UserDashPage() {
         })
       );
 
-      if (cancelled) return;
-
+      // Return `prev` unchanged when nothing changed, so React sees no state change.
       setOpenSurveysByEvent((prev) => {
+        let changed = false;
         const next = { ...prev };
         for (const [eventId, surveyData] of entries) {
           if (surveyData) {
             next[eventId] = surveyData;
-          } else {
+            changed = true;
+          } else if (eventId in next) {
             delete next[eventId];
+            changed = true;
           }
         }
-        return next;
+        return changed ? next : prev;
       });
 
       setAnsweredEventIds((prev) => {
+        let changed = false;
         const next = { ...prev };
         for (const [eventId, , alreadyAnswered] of entries) {
-          if (alreadyAnswered) next[eventId] = true;
+          if (alreadyAnswered && !next[eventId]) {
+            next[eventId] = true;
+            changed = true;
+          }
         }
-        return next;
+        return changed ? next : prev;
       });
     }
 
     void checkEventSurveys();
-    return () => {
-      cancelled = true;
-    };
-  }, [feedEventsList, answeredEventIds]);
+  }, [feedEventsList]);
 
   async function handleToggleFollowFromFeed(
     clubId: string,
@@ -229,7 +245,7 @@ export default function UserDashPage() {
       activeClubFilter={memoFilter}
       onClearClubFilter={() => setActiveClubFilter(null)}
       renderFeedTop={({ events, clubs, refreshEvents, setBannerStatus, setBannerError }) => {
-        if (events !== feedEventsList) {
+        if (!sameEventIds(events, feedEventsList)) {
           queueMicrotask(() => setFeedEventsList(events));
         }
 
