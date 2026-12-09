@@ -33,13 +33,18 @@ function hasAlreadyAnsweredSurvey(raw: unknown): boolean {
       inner.hasResponded
   );
 }
+
 function sameEventIds(a: EventItem[], b: EventItem[]): boolean {
   return a.length === b.length && a.every((ev, i) => ev.id === b[i].id);
 }
 
+function sameClubIds(a: ClubItem[], b: ClubItem[]): boolean {
+  return a.length === b.length && a.every((club, i) => club.id === b[i].id);
+}
+
 export default function UserDashPage() {
   const [reloadKey, setReloadKey] = useState(0);
-  const [activeClubFilter, setActiveClubFilter] = useState<ClubItem | null>(null);
+  const [selectedClubIds, setSelectedClubIds] = useState<string[]>([]);
   const [inspectedFeedClub, setInspectedFeedClub] = useState<ClubItem | null>(null);
 
   // Separate modals/panels: Event Details vs. Survey Answering
@@ -53,6 +58,7 @@ export default function UserDashPage() {
   const [openSurveysByEvent, setOpenSurveysByEvent] = useState<Record<string, SurveyData>>({});
   const [answeredEventIds, setAnsweredEventIds] = useState<Record<string, boolean>>({});
   const [feedEventsList, setFeedEventsList] = useState<EventItem[]>([]);
+  const [feedClubsList, setFeedClubsList] = useState<ClubItem[]>([]);
 
   // Event ids whose survey we've already looked up. A ref (not state) so that
   // recording a lookup never triggers a re-render or re-runs the effect below.
@@ -60,8 +66,6 @@ export default function UserDashPage() {
 
   useEffect(() => {
     async function checkEventSurveys() {
-      // Only look up events we haven't checked yet. A 404 (event has no survey)
-      // still counts as "checked", so it is never requested again.
       const toCheck = feedEventsList.filter((ev) => !checkedEventIds.current.has(ev.id));
       if (toCheck.length === 0) return;
       toCheck.forEach((ev) => checkedEventIds.current.add(ev.id));
@@ -70,8 +74,6 @@ export default function UserDashPage() {
         toCheck.map(async (ev) => {
           const res = await apiFetch<unknown>(`api/events/${encodeURIComponent(ev.id)}/survey`);
 
-          // Real failures (network/500) may be retried on a later events refresh;
-          // 404 just means "no survey" and is final.
           if (!res.ok && res.status !== 404) checkedEventIds.current.delete(ev.id);
           if (!res.ok || !res.data) return [ev.id, null, false] as const;
 
@@ -84,7 +86,6 @@ export default function UserDashPage() {
         })
       );
 
-      // Return `prev` unchanged when nothing changed, so React sees no state change.
       setOpenSurveysByEvent((prev) => {
         let changed = false;
         const next = { ...prev };
@@ -116,6 +117,20 @@ export default function UserDashPage() {
     void checkEventSurveys();
   }, [feedEventsList]);
 
+  function handleToggleClubFilter(club: ClubItem) {
+    setSelectedClubIds((prev) => {
+      const alreadySelected = prev.includes(club.id);
+      if (alreadySelected) {
+        if (inspectedFeedClub?.id === club.id) {
+          setInspectedFeedClub(null);
+        }
+        return prev.filter((id) => id !== club.id);
+      }
+      setInspectedFeedClub(club);
+      return [...prev, club.id];
+    });
+  }
+
   async function handleToggleFollowFromFeed(
     clubId: string,
     refreshEvents: () => Promise<void>,
@@ -142,8 +157,8 @@ export default function UserDashPage() {
         );
       }
     }
-    if (!res.data.isFollowing && activeClubFilter?.id === clubId) {
-      setActiveClubFilter(null);
+    if (!res.data.isFollowing) {
+      setSelectedClubIds((prev) => prev.filter((id) => id !== clubId));
     }
     setBannerStatus(res.data.isFollowing ? "Followed club." : "Unfollowed club.");
     setReloadKey((k) => k + 1);
@@ -213,7 +228,6 @@ export default function UserDashPage() {
 
     setSubmittingSurvey(false);
 
-    // If submitted successfully OR backend reports 409 already answered, lock it out permanently in UI
     if (res.ok || res.status === 409) {
       setAnsweredEventIds((prev) => ({ ...prev, [completedEventId]: true }));
       setOpenSurveysByEvent((prev) => {
@@ -235,18 +249,24 @@ export default function UserDashPage() {
     setBannerError(res.error ?? "Could not submit survey response.");
   }
 
-  const memoFilter = useMemo(() => activeClubFilter, [activeClubFilter]);
+  const activeClubFilters = useMemo(
+    () => feedClubsList.filter((c) => selectedClubIds.includes(c.id)),
+    [feedClubsList, selectedClubIds]
+  );
 
   return (
     <DashboardShell
       mode="student"
       heading="WHAT'S HAPPENING"
       reloadKey={reloadKey}
-      activeClubFilter={memoFilter}
-      onClearClubFilter={() => setActiveClubFilter(null)}
+      activeClubFilter={activeClubFilters}
+      onClearClubFilter={() => setSelectedClubIds([])}
       renderFeedTop={({ events, clubs, refreshEvents, setBannerStatus, setBannerError }) => {
         if (!sameEventIds(events, feedEventsList)) {
           queueMicrotask(() => setFeedEventsList(events));
+        }
+        if (!sameClubIds(clubs, feedClubsList)) {
+          queueMicrotask(() => setFeedClubsList(clubs));
         }
 
         const followedClubs = clubs.filter((c) => c.isFollowing);
@@ -261,15 +281,12 @@ export default function UserDashPage() {
               ) : (
                 <div style={dashboardLayout.storyStrip}>
                   {followedClubs.map((club) => {
-                    const isSelected = activeClubFilter?.id === club.id;
+                    const isSelected = selectedClubIds.includes(club.id);
                     return (
                       <button
                         key={club.id}
                         type="button"
-                        onClick={() => {
-                          setInspectedFeedClub(club);
-                          setActiveClubFilter(club);
-                        }}
+                        onClick={() => handleToggleClubFilter(club)}
                         style={{
                           ...dashboardLayout.storyPill,
                           ...(isSelected
@@ -326,7 +343,6 @@ export default function UserDashPage() {
       }}
       renderFeedExtra={({ setBannerStatus, setBannerError }) => (
         <>
-          {/* Event Details Card (no survey inside) */}
           {detailsEvent && (
             <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
               <h2 style={styles.title}>{detailsEvent.title}</h2>
@@ -361,7 +377,6 @@ export default function UserDashPage() {
             </div>
           )}
 
-          {/* Dedicated Survey Card (only shown while answering an unanswered open survey) */}
           {surveyEvent && activeSurvey && !answeredEventIds[surveyEvent.id] && (
             <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
               <h2 style={styles.title}>SURVEY: {activeSurvey.title}</h2>

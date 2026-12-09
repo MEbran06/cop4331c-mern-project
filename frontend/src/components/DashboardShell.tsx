@@ -315,6 +315,11 @@ export default function DashboardShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, userId, mode, reloadKey]);
 
+  const selectedClubs = useMemo(() => {
+  if (!activeClubFilter) return [];
+  return Array.isArray(activeClubFilter) ? activeClubFilter : [activeClubFilter];
+  }, [activeClubFilter]);
+
   const filteredEvents = useMemo(() => {
     const term = String(searchQuery ?? "").trim().toLowerCase();
     const filterName = String(activeClubFilter?.name ?? "").toLowerCase();
@@ -326,9 +331,14 @@ export default function DashboardShell({
       const evClubId = String(ev?.clubId ?? "");
 
       const matchesClub =
-        !activeClubFilter ||
-        (Boolean(activeClubFilter.id) && evClubId === activeClubFilter.id) ||
-        (Boolean(filterName) && clubName.toLowerCase() === filterName);
+        selectedClubs.length === 0 ||
+        selectedClubs.some((club) => {
+          const filterName = String(club?.name ?? "").toLowerCase();
+          return (
+            (Boolean(club.id) && evClubId === club.id) ||
+            (Boolean(filterName) && clubName.toLowerCase() === filterName)
+          );
+        });
 
       const matchesQuery =
         !term ||
@@ -339,6 +349,7 @@ export default function DashboardShell({
       return matchesClub && matchesQuery;
     });
   }, [events, activeClubFilter, searchQuery]);
+
 
   const followedClubs = useMemo(() => clubs.filter((c) => c.isFollowing), [clubs]);
   const signedInName =

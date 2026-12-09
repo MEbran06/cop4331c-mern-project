@@ -513,15 +513,9 @@ export default function ClubDashPage() {
               onClick={() => void openEventSurveyPanel(event, "edit")}
               style={styles.buttonDark}
             >
-              CONFIGURE SURVEY
+              CONFIGURE / VIEW SURVEY
             </button>
-            <button
-              type="button"
-              onClick={() => void openEventSurveyPanel(event, "results")}
-              style={dashboardLayout.uniformBtnLight}
-            >
-              VIEW RESPONSES
-            </button>
+
             <button
               type="button"
               onClick={() => openEditEventForm(event)}

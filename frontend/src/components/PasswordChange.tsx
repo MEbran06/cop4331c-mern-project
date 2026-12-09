@@ -118,7 +118,7 @@ export default function PasswordChange({
                 ...styles.input,
                 width: "100%",
                 boxSizing: "border-box",
-                textAlign: "right",
+                textAlign: "left",
                 paddingLeft: "2.75rem",
               }}
             />
@@ -139,7 +139,7 @@ export default function PasswordChange({
               ...styles.input,
               width: "100%",
               boxSizing: "border-box",
-              textAlign: "right",
+              textAlign: "left",
             }}
           />
         </label>

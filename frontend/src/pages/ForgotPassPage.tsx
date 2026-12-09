@@ -5,12 +5,16 @@ import { dashboardLayout } from "../components/DashboardShell";
 import { apiFetch } from "../utils/api";
 import { retroStyles as styles } from "../utils/retroStyles";
 
+type ResetStep = "request" | "verify" | "reset";
+
 export default function ForgotPassPage() {
   const navigate = useNavigate();
-  const [step, setStep] = useState<"request" | "reset">("request");
+  const [step, setStep] = useState<ResetStep>("request");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [sendingCode, setSendingCode] = useState(false);
+  const [verifyingCode, setVerifyingCode] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -33,6 +37,32 @@ export default function ForgotPassPage() {
     }
 
     setStatusMsg("If an account exists for that email, a reset code has been sent.");
+    setStep("verify");
+  }
+
+  async function handleVerifyCode(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErrorMsg("");
+    setStatusMsg("");
+    setVerifyingCode(true);
+
+    const res = await apiFetch<{ resetToken?: string }>("api/auth/verify-reset-code", {
+      method: "POST",
+      body: {
+        email: email.trim(),
+        code: code.trim(),
+      },
+    });
+
+    setVerifyingCode(false);
+
+    if (!res.ok || !res.data?.resetToken) {
+      setErrorMsg(res.error ?? "Invalid or expired reset code.");
+      return;
+    }
+
+    setResetToken(res.data.resetToken);
+    setStatusMsg("Reset code verified. Enter your new password.");
     setStep("reset");
   }
 
@@ -41,9 +71,9 @@ export default function ForgotPassPage() {
       <div style={styles.card}>
         <h1 style={styles.badge}>RESET PASSWORD</h1>
         <p style={styles.subtitle}>
-          {step === "request"
-            ? "Enter your email to receive a password reset code."
-            : "Enter the reset code from your email and choose a new password."}
+          {step === "request" && "Enter your email to receive a password reset code."}
+          {step === "verify" && "Enter your email and the reset code to verify your request."}
+          {step === "reset" && "Code verified. Choose a new password for your account."}
         </p>
 
         {statusMsg && (
@@ -66,7 +96,7 @@ export default function ForgotPassPage() {
           </div>
         )}
 
-        {step === "request" ? (
+        {step === "request" && (
           <form onSubmit={(e) => void handleRequestCode(e)} style={styles.form}>
             <div style={styles.inputGroup}>
               <label htmlFor="forgot-email" style={styles.label}>
@@ -86,11 +116,69 @@ export default function ForgotPassPage() {
               {sendingCode ? "SENDING..." : "SEND RESET CODE →"}
             </button>
           </form>
-        ) : (
+        )}
+
+        {step === "verify" && (
+          <form onSubmit={(e) => void handleVerifyCode(e)} style={styles.form}>
+            <div style={styles.inputGroup}>
+              <label htmlFor="verify-email" style={styles.label}>
+                EMAIL
+              </label>
+              <input
+                id="verify-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                style={styles.input}
+              />
+            </div>
+
+            <div style={styles.inputGroup}>
+              <label htmlFor="verify-code" style={styles.label}>
+                RESET CODE
+              </label>
+              <input
+                id="verify-code"
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                required
+                style={styles.input}
+              />
+            </div>
+
+            <div style={dashboardLayout.row}>
+              <button
+                type="submit"
+                disabled={verifyingCode}
+                style={{ ...dashboardLayout.uniformBtn, flex: 1 }}
+              >
+                {verifyingCode ? "VERIFYING..." : "VERIFY CODE →"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg("");
+                  setStatusMsg("");
+                  setStep("request");
+                }}
+                style={dashboardLayout.uniformBtnLight}
+              >
+                BACK
+              </button>
+            </div>
+          </form>
+        )}
+
+        {step === "reset" && (
           <PasswordChange
             submitLabel="RESET PASSWORD →"
             submittingLabel="RESETTING..."
-            onValidationError={(msg) => setErrorMsg(msg)}
+            onValidationError={(msg) => {
+              setStatusMsg("");
+              setErrorMsg(msg);
+            }}
             topFields={
               <>
                 <label style={{ ...styles.label, width: "100%" }}>
@@ -98,13 +186,13 @@ export default function ForgotPassPage() {
                   <input
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
+                    readOnly
                     style={{
                       ...styles.input,
                       width: "100%",
                       boxSizing: "border-box",
-                      textAlign: "right",
+                      textAlign: "left",
+                      backgroundColor: "#EFEFEF",
                     }}
                   />
                 </label>
@@ -114,13 +202,13 @@ export default function ForgotPassPage() {
                   <input
                     type="text"
                     value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    required
+                    readOnly
                     style={{
                       ...styles.input,
                       width: "100%",
                       boxSizing: "border-box",
-                      textAlign: "right",
+                      textAlign: "left",
+                      backgroundColor: "#EFEFEF",
                     }}
                   />
                 </label>
@@ -133,13 +221,12 @@ export default function ForgotPassPage() {
               const res = await apiFetch<null>("api/auth/reset-password", {
                 method: "POST",
                 body: {
-                  email: email.trim(),
-                  code: code.trim(),
+                  token: resetToken,
                   newPassword,
                 },
               });
               if (!res.ok) {
-                setErrorMsg(res.error ?? "Invalid or expired reset code.");
+                setErrorMsg(res.error ?? "Invalid or expired reset token.");
                 return false;
               }
               navigate("/", { replace: true });
