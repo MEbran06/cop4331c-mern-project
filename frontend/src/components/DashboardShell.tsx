@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import PasswordChangeFields from "./PasswordChangeFields";
+import PasswordChange from "./PasswordChange";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -639,7 +639,7 @@ export default function DashboardShell({
             <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
 
             <h3 style={styles.title}>CHANGE PASSWORD</h3>
-            <PasswordChangeFields
+            <PasswordChange
               topFields={
                 <>
                   <label style={{ ...styles.label, width: "100%" }}>
