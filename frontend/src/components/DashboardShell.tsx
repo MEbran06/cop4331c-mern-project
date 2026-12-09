@@ -1,127 +1,142 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useNavigate } from "react-router-dom";
-import PasswordChange from "./PasswordChange";
+import PasswordChange, { EyeballPasswordInput } from "./PasswordChange";
 import { apiFetch } from "../utils/api";
-import { clearSession, getSession } from "../utils/session";
+import { clearStoredSession } from "../utils/auth";
 import { retroStyles as styles } from "../utils/retroStyles";
 import {
   formatDateParts,
-  toDisplayClub,
-  toDisplayEvent,
+  normalizeClub,
+  normalizeEvent,
+  normalizeProfile,
   type ClubItem,
-  type DashboardTab,
   type EventItem,
-  type FollowerItem,
   type ProfileData,
 } from "../utils/dashboardHelpers";
+
+export const dashboardLayout: Record<string, CSSProperties> = {
+  header: {
+    width: "100%",
+    maxWidth: "600px",
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "0.75rem",
+    marginBottom: "1rem",
+  },
+  nav: {
+    width: "100%",
+    maxWidth: "600px",
+    display: "flex",
+    gap: "0.5rem",
+    flexWrap: "wrap",
+    marginBottom: "1.25rem",
+  },
+  row: {
+    display: "flex",
+    gap: "0.75rem",
+    flexWrap: "wrap",
+    alignItems: "center",
+  },
+  uniformBtn: {
+    ...styles.button,
+    minHeight: "42px",
+    padding: "0.6rem 1.1rem",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: "0.85rem",
+    boxSizing: "border-box",
+  },
+  uniformBtnLight: {
+    ...styles.buttonLight,
+    minHeight: "42px",
+    padding: "0.6rem 1.1rem",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: "0.85rem",
+    boxSizing: "border-box",
+  },
+  uniformBtnDark: {
+    ...styles.buttonDark,
+    minHeight: "42px",
+    padding: "0.6rem 1.1rem",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: "0.85rem",
+    boxSizing: "border-box",
+  },
+  storyStrip: {
+    display: "flex",
+    gap: "0.6rem",
+    overflowX: "auto",
+    paddingBottom: "0.35rem",
+    marginTop: "0.5rem",
+  },
+  storyPill: {
+    flex: "0 0 auto",
+    maxWidth: "160px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  rightAlignedBlock: {
+    width: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    textAlign: "right",
+  },
+  leftAlignedBlock: {
+    width: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    textAlign: "left",
+  },
+  spacer: {
+    height: "0.6rem",
+  },
+};
+
+export interface FeedContext {
+  events: EventItem[];
+  clubs: ClubItem[];
+  profile: ProfileData | null;
+  refreshEvents: () => Promise<void>;
+  setBannerStatus: (msg: string) => void;
+  setBannerError: (msg: string) => void;
+}
+
+export interface ProfileContext {
+  profile: ProfileData | null;
+  eventsCount: number;
+  refreshProfile: () => Promise<void>;
+  setBannerStatus: (msg: string) => void;
+  setBannerError: (msg: string) => void;
+}
 
 export interface DashboardShellProps {
   mode: "student" | "club";
   heading: string;
   reloadKey?: number;
-  activeClubFilter?: ClubItem | null;
+  activeClubFilter?: ClubItem | ClubItem[] | null;
   onClearClubFilter?: () => void;
-  renderFeedTop?: (ctx: {
-    events: EventItem[];
-    clubs: ClubItem[];
-    refreshEvents: () => Promise<void>;
-    setBannerStatus: (msg: string) => void;
-    setBannerError: (msg: string) => void;
-  }) => ReactNode;
-  renderFeedExtra?: (ctx: {
-    events: EventItem[];
-    refreshEvents: () => Promise<void>;
-    setBannerStatus: (msg: string) => void;
-    setBannerError: (msg: string) => void;
-  }) => ReactNode;
-  renderEventActions?: (
-    event: EventItem,
-    ctx: {
-      refreshEvents: () => Promise<void>;
-      setBannerStatus: (msg: string) => void;
-      setBannerError: (msg: string) => void;
-    }
-  ) => ReactNode;
-  renderProfileExtra?: (ctx: {
-    profile: ProfileData | null;
-    followers: FollowerItem[];
-    loadingFollowers: boolean;
-    eventsCount: number;
-    refreshProfile: () => Promise<void>;
-    setBannerStatus: (msg: string) => void;
-    setBannerError: (msg: string) => void;
-  }) => ReactNode;
-}
-
-function extractEventList(payload: unknown): unknown[] {
-  if (Array.isArray(payload)) return payload;
-  if (payload && typeof payload === "object") {
-    const obj = payload as Record<string, unknown>;
-    if (Array.isArray(obj.events)) return obj.events;
-    if (Array.isArray(obj.data)) return obj.data;
-  }
-  return [];
-}
-
-async function fetchEventsForMode(
-  mode: "student" | "club",
-  userId: string,
-  fallbackClubName: string
-): Promise<{ ok: boolean; events: EventItem[]; error?: string }> {
-  if (mode === "club") {
-    const [upcomingRes, pastRes] = await Promise.all([
-      apiFetch<unknown>(
-        `api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=50&skip=0`
-      ),
-      apiFetch<unknown>(
-        `api/clubs/${encodeURIComponent(userId)}/managed-events?when=past&limit=50&skip=0`
-      ),
-    ]);
-
-    if (!upcomingRes.ok && !pastRes.ok) {
-      return {
-        ok: false,
-        events: [],
-        error: upcomingRes.error ?? pastRes.error ?? "Failed to load managed events.",
-      };
-    }
-
-    const combined = [
-      ...extractEventList(upcomingRes.data),
-      ...extractEventList(pastRes.data),
-    ].map((ev) => toDisplayEvent(ev, fallbackClubName));
-
-    const seen = new Set<string>();
-    const unique = combined.filter((ev) => {
-      if (!ev.id) return true;
-      if (seen.has(ev.id)) return false;
-      seen.add(ev.id);
-      return true;
-    });
-
-    return { ok: true, events: unique };
-  }
-
-  const res = await apiFetch<unknown>("api/events/feed");
-  if (!res.ok) {
-    return { ok: false, events: [], error: res.error ?? "Failed to load event feed." };
-  }
-  return { ok: true, events: extractEventList(res.data).map((ev) => toDisplayEvent(ev)) };
-}
-
-async function fetchClubsList(
-  query: string
-): Promise<{ ok: boolean; clubs: ClubItem[]; error?: string }> {
-  const params = new URLSearchParams();
-  if (query.trim()) params.set("q", query.trim());
-  const qs = params.toString() ? `?${params.toString()}` : "";
-
-  const res = await apiFetch<{ clubs?: unknown[] }>(`api/clubs${qs}`);
-  if (!res.ok) {
-    return { ok: false, clubs: [], error: res.error ?? "Failed to load clubs." };
-  }
-  const rawClubs = Array.isArray(res.data?.clubs) ? res.data.clubs : [];
-  return { ok: true, clubs: rawClubs.map(toDisplayClub) };
+  renderFeedTop?: (ctx: FeedContext) => ReactNode;
+  renderFeedExtra?: (ctx: FeedContext) => ReactNode;
+  renderEventActions?: (event: EventItem, ctx: FeedContext) => ReactNode;
+  renderProfileExtra?: (ctx: ProfileContext) => ReactNode;
 }
 
 export default function DashboardShell({
@@ -129,200 +144,115 @@ export default function DashboardShell({
   heading,
   reloadKey = 0,
   activeClubFilter = null,
-  onClearClubFilter,
   renderFeedTop,
   renderFeedExtra,
   renderEventActions,
   renderProfileExtra,
 }: DashboardShellProps) {
   const navigate = useNavigate();
-  const session = getSession();
-  const userId = session?.id ?? "";
+  const [activeTab, setActiveTab] = useState<"feed" | "following" | "profile">("feed");
 
-  const availableTabs: DashboardTab[] =
-    mode === "club" ? ["feed", "profile"] : ["feed", "following", "profile"];
-
-  const [activeTab, setActiveTab] = useState<DashboardTab>("feed");
-  const [errorMsg, setErrorMsg] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
-
-  // Events & search
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [loadingEvents, setLoadingEvents] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-
-  // Student Following tab state
-  const [clubs, setClubs] = useState<ClubItem[]>([]);
-  const [clubSearch, setClubSearch] = useState("");
-  const [loadingClubs, setLoadingClubs] = useState(false);
-  const [inspectedClub, setInspectedClub] = useState<ClubItem | null>(null);
-  const [clubEvents, setClubEvents] = useState<EventItem[]>([]);
-  const [loadingClubEvents, setLoadingClubEvents] = useState(false);
-
-  // Profile & password state
   const [profile, setProfile] = useState<ProfileData | null>(null);
-  const [loadingProfile, setLoadingProfile] = useState(false);
-  const [followers, setFollowers] = useState<FollowerItem[]>([]);
-  const [loadingFollowers, setLoadingFollowers] = useState(false);
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [clubs, setClubs] = useState<ClubItem[]>([]);
+
+  const [loadingEvents, setLoadingEvents] = useState(true);
+  const [loadingClubs, setLoadingClubs] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [clubSearch, setClubSearch] = useState("");
+  const [selectedClub, setSelectedClub] = useState<ClubItem | null>(null);
+
+  const [bannerStatus, setBannerStatus] = useState("");
+  const [bannerError, setBannerError] = useState("");
+
+  // Club profile edit state
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Password change state
   const [currentPassword, setCurrentPassword] = useState("");
 
-  function clearBanners() {
-    setErrorMsg("");
-    setStatusMsg("");
-  }
-
-  function handleLogout() {
-    clearSession();
-    navigate("/");
-  }
-
-  async function loadFeedEvents() {
-    if (!session) {
-      navigate("/");
-      return;
-    }
+  const fetchEvents = useCallback(async () => {
     setLoadingEvents(true);
-    setErrorMsg("");
-
-    const fallbackName = String(profile?.user?.name || "Your Club");
-    const result = await fetchEventsForMode(mode, userId, fallbackName);
+    const res = await apiFetch<unknown[]>("api/events");
     setLoadingEvents(false);
 
-    if (!result.ok) {
-      setErrorMsg(result.error ?? "Failed to load events.");
+    if (!res.ok) {
+      setBannerError(res.error ?? "Failed to load events.");
+      setEvents([]);
       return;
     }
-    setEvents(result.events);
-  }
 
-  async function loadClubs(query = "") {
-    if (!session) {
-      navigate("/");
-      return;
-    }
+    const list = Array.isArray(res.data)
+      ? res.data
+          .map(normalizeEvent)
+          .filter((ev): ev is EventItem => ev !== null && Boolean(ev.id))
+      : [];
+    setEvents(list);
+  }, []);
+
+  const fetchClubs = useCallback(async (query = "") => {
     setLoadingClubs(true);
-    setErrorMsg("");
-
-    const result = await fetchClubsList(query);
+    const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+    const res = await apiFetch<unknown[]>(`api/clubs${qs}`);
     setLoadingClubs(false);
 
-    if (!result.ok) {
-      setErrorMsg(result.error ?? "Failed to load clubs.");
-      return;
-    }
-    setClubs(result.clubs);
-  }
-
-  async function handleOpenClub(club: ClubItem) {
-    setInspectedClub(club);
-    setLoadingClubEvents(true);
-    setErrorMsg("");
-
-    const res = await apiFetch<unknown>(`api/clubs/${encodeURIComponent(club.id)}/events`);
-    setLoadingClubEvents(false);
-
     if (!res.ok) {
-      setErrorMsg(res.error ?? "Failed to load club events.");
-      return;
-    }
-    setClubEvents(extractEventList(res.data).map((ev) => toDisplayEvent(ev, club.name)));
-  }
-
-  async function handleToggleFollow(clubId: string) {
-    if (mode !== "student") return;
-    clearBanners();
-
-    const res = await apiFetch<{ clubId: string; isFollowing: boolean; followerCount: number }>(
-      `api/clubs/${encodeURIComponent(clubId)}/follow`,
-      { method: "POST" }
-    );
-    if (!res.ok) {
-      setErrorMsg(res.error ?? "Could not update follow status.");
+      setBannerError(res.error ?? "Failed to load clubs.");
+      setClubs([]);
       return;
     }
 
-    const { isFollowing, followerCount } = res.data;
-    setClubs((prev) =>
-      prev.map((c) => (c.id === clubId ? { ...c, isFollowing, followerCount } : c))
-    );
-    setInspectedClub((prev) =>
-      prev && prev.id === clubId ? { ...prev, isFollowing, followerCount } : prev
-    );
-    if (!isFollowing && activeClubFilter?.id === clubId) {
-      onClearClubFilter?.();
-    }
-    setStatusMsg(isFollowing ? "Followed club." : "Unfollowed club.");
-    void loadFeedEvents();
-  }
+    const list = Array.isArray(res.data)
+      ? res.data
+          .map(normalizeClub)
+          .filter((club): club is ClubItem => club !== null && Boolean(club.id))
+      : [];
+    setClubs(list);
+  }, []);
 
-  async function loadFollowers() {
-    if (mode !== "club" || !userId) return;
-    setLoadingFollowers(true);
-    const res = await apiFetch<{ followers?: FollowerItem[] }>(
-      `api/clubs/${encodeURIComponent(userId)}/followers?limit=50&skip=0`
-    );
-    setLoadingFollowers(false);
-    if (res.ok && Array.isArray(res.data?.followers)) {
-      setFollowers(res.data.followers);
-    }
-  }
-
-  async function loadProfile() {
-    if (!session) {
-      navigate("/");
-      return;
-    }
+  const fetchProfile = useCallback(async () => {
     setLoadingProfile(true);
-    setErrorMsg("");
-
-    const res = await apiFetch<ProfileData>("api/users/profile");
+    const res = await apiFetch<unknown>("api/users/profile");
     setLoadingProfile(false);
 
     if (!res.ok) {
-      setErrorMsg(res.error ?? "Failed to load profile.");
+      setBannerError(res.error ?? "Failed to load profile.");
       return;
     }
 
-    setProfile(res.data);
-    if (mode === "club") {
-      void loadFollowers();
+    const normalized = normalizeProfile(res.data);
+    setProfile(normalized);
+    if (normalized) {
+      setEditName(normalized.name);
+      setEditDescription(normalized.description);
     }
-  }
-
-  // Fetch profile upfront so the signed-in name badge is populated for both clubs and students
-  useEffect(() => {
-    if (!session) {
-      navigate("/");
-      return;
-    }
-    void loadProfile();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, mode]);
+  }, []);
 
   useEffect(() => {
-    if (!session) {
-      navigate("/");
-      return;
+    void fetchEvents();
+    void fetchProfile();
+    if (mode === "student") {
+      void fetchClubs();
     }
-    if (activeTab === "feed") {
-      void loadFeedEvents();
-      if (mode === "student" && clubs.length === 0) void loadClubs("");
-    } else if (activeTab === "following" && mode === "student") {
-      void loadClubs(clubSearch);
-    } else if (activeTab === "profile") {
-      void loadProfile();
+  }, [mode, reloadKey, fetchEvents, fetchProfile, fetchClubs]);
+
+  useEffect(() => {
+    if (activeTab === "following" && mode === "student") {
+      void fetchClubs(clubSearch);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, userId, mode, reloadKey]);
+  }, [activeTab, mode, clubSearch, fetchClubs]);
 
   const selectedClubs = useMemo(() => {
-  if (!activeClubFilter) return [];
-  return Array.isArray(activeClubFilter) ? activeClubFilter : [activeClubFilter];
+    if (!activeClubFilter) return [];
+    return Array.isArray(activeClubFilter) ? activeClubFilter : [activeClubFilter];
   }, [activeClubFilter]);
 
   const filteredEvents = useMemo(() => {
     const term = String(searchQuery ?? "").trim().toLowerCase();
-    const filterName = String(activeClubFilter?.name ?? "").toLowerCase();
 
     return events.filter((ev) => {
       const title = String(ev?.title ?? "");
@@ -348,82 +278,200 @@ export default function DashboardShell({
 
       return matchesClub && matchesQuery;
     });
-  }, [events, activeClubFilter, searchQuery]);
+  }, [events, selectedClubs, searchQuery]);
 
+  async function handleToggleFollow(club: ClubItem) {
+    setBannerError("");
+    setBannerStatus("");
 
-  const followedClubs = useMemo(() => clubs.filter((c) => c.isFollowing), [clubs]);
-  const signedInName =
-    String(profile?.user?.name ?? "").trim() || String(mode ?? "user").toUpperCase();
+    const res = await apiFetch<{ clubId: string; isFollowing: boolean; followerCount: number }>(
+      `api/clubs/${encodeURIComponent(club.id)}/follow`,
+      { method: "POST" }
+    );
 
-  const slotCtx = {
+    if (!res.ok) {
+      setBannerError(res.error ?? "Could not update follow status.");
+      return;
+    }
+
+    const updated: ClubItem = {
+      ...club,
+      isFollowing: res.data.isFollowing,
+      followerCount: res.data.followerCount,
+    };
+
+    setClubs((prev) => prev.map((c) => (c.id === club.id ? updated : c)));
+    if (selectedClub?.id === club.id) {
+      setSelectedClub(updated);
+    }
+
+    setBannerStatus(res.data.isFollowing ? `Following ${club.name}.` : `Unfollowed ${club.name}.`);
+    await Promise.all([fetchEvents(), fetchProfile()]);
+  }
+
+  async function handleInspectClub(club: ClubItem) {
+    setSelectedClub(club);
+    const res = await apiFetch<unknown>(`api/clubs/${encodeURIComponent(club.id)}`);
+    if (res.ok && res.data) {
+      const detailed = normalizeClub(res.data);
+      if (detailed) {
+        setSelectedClub(detailed);
+      }
+    }
+  }
+
+  async function handleSaveClubProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBannerError("");
+    setBannerStatus("");
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setBannerError("Club name cannot be empty.");
+      return;
+    }
+
+    setSavingProfile(true);
+    const res = await apiFetch<unknown>("api/users/profile", {
+      method: "PATCH",
+      body: {
+        name: trimmedName,
+        description: editDescription.trim(),
+      },
+    });
+    setSavingProfile(false);
+
+    if (!res.ok) {
+      setBannerError(res.error ?? "Failed to update club profile.");
+      return;
+    }
+
+    setBannerStatus("Club profile updated.");
+    await Promise.all([fetchProfile(), fetchEvents()]);
+  }
+
+  async function handleUpdatePassword({ newPassword }: { newPassword: string }): Promise<boolean> {
+    setBannerError("");
+    setBannerStatus("");
+
+    if (!currentPassword) {
+      setBannerError("Current password is required.");
+      return false;
+    }
+
+    const res = await apiFetch<null>("api/users/password", {
+      method: "PATCH",
+      body: {
+        currentPassword,
+        newPassword,
+      },
+    });
+
+    if (!res.ok) {
+      setBannerError(res.error ?? "Failed to change password.");
+      return false;
+    }
+
+    setCurrentPassword("");
+    setBannerStatus("Password updated successfully.");
+    return true;
+  }
+
+  function handleLogout() {
+    clearStoredSession();
+    navigate("/", { replace: true });
+  }
+
+  const feedContext: FeedContext = {
     events,
     clubs,
-    refreshEvents: loadFeedEvents,
-    setBannerStatus: setStatusMsg,
-    setBannerError: setErrorMsg,
+    profile,
+    refreshEvents: fetchEvents,
+    setBannerStatus,
+    setBannerError,
+  };
+
+  const profileContext: ProfileContext = {
+    profile,
+    eventsCount: events.length,
+    refreshProfile: fetchProfile,
+    setBannerStatus,
+    setBannerError,
   };
 
   return (
-    <div style={styles.pageContainer}>
+    <main style={styles.pageContainer}>
       <header style={dashboardLayout.header}>
         <div>
-          <h1 style={styles.badge}>{String(heading ?? "DASHBOARD")}</h1>
-          <div style={{ marginTop: "0.45rem" }}>
-            <span
-              style={{
-                ...styles.badge,
-                display: "inline-block",
-                fontSize: "0.85rem",
-                padding: "0.3rem 0.65rem",
-              }}
-            >
-              SIGNED IN {signedInName}
-            </span>
-          </div>
+          <h1 style={styles.badge}>{heading}</h1>
+          {profile && (
+            <p style={styles.subtitle}>
+              Signed in as <strong>{profile.name}</strong> ({profile.email})
+            </p>
+          )}
         </div>
-        <button type="button" onClick={handleLogout} style={dashboardLayout.uniformBtn}>
+        <button type="button" onClick={handleLogout} style={dashboardLayout.uniformBtnDark}>
           LOG OUT
         </button>
       </header>
 
-      <nav aria-label="Dashboard tabs" style={dashboardLayout.navBar}>
-        {availableTabs.map((tab) => {
-          const active = activeTab === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => {
-                clearBanners();
-                setActiveTab(tab);
-              }}
-              style={{
-                ...(active ? dashboardLayout.uniformBtn : dashboardLayout.uniformBtnLight),
-                flex: 1,
-                textTransform: "uppercase",
-              }}
-            >
-              {tab}
-            </button>
-          );
-        })}
+      <nav aria-label="Dashboard sections" style={dashboardLayout.nav}>
+        <button
+          type="button"
+          onClick={() => setActiveTab("feed")}
+          style={
+            activeTab === "feed" ? dashboardLayout.uniformBtn : dashboardLayout.uniformBtnLight
+          }
+        >
+          EVENTS FEED
+        </button>
+        {mode === "student" && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("following")}
+            style={
+              activeTab === "following"
+                ? dashboardLayout.uniformBtn
+                : dashboardLayout.uniformBtnLight
+            }
+          >
+            FOLLOWING
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setActiveTab("profile")}
+          style={
+            activeTab === "profile" ? dashboardLayout.uniformBtn : dashboardLayout.uniformBtnLight
+          }
+        >
+          PROFILE
+        </button>
       </nav>
 
-      {statusMsg && (
-        <div role="status" aria-live="polite" style={{ ...styles.banner, backgroundColor: "#E6F4EA" }}>
-          {statusMsg}
+      {bannerStatus && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ ...styles.banner, backgroundColor: "#E6F4EA" }}
+        >
+          {bannerStatus}
         </div>
       )}
 
-      {errorMsg && (
-        <div role="alert" aria-live="polite" style={{ ...styles.banner, backgroundColor: "#FCE8E6" }}>
-          {errorMsg}
+      {bannerError && (
+        <div
+          role="alert"
+          aria-live="polite"
+          style={{ ...styles.banner, backgroundColor: "#FCE8E6" }}
+        >
+          {bannerError}
         </div>
       )}
 
       {activeTab === "feed" && (
         <section style={styles.sectionWidth}>
-          {renderFeedTop?.(slotCtx)}
+          {renderFeedTop?.(feedContext)}
 
           <div style={{ ...styles.panel, padding: "1rem", marginBottom: "1rem" }}>
             <input
@@ -434,409 +482,285 @@ export default function DashboardShell({
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{ ...styles.input, width: "100%", boxSizing: "border-box" }}
             />
-
-            {activeClubFilter && (
-              <div style={{ ...dashboardLayout.row, marginTop: "0.75rem", alignItems: "center" }}>
-                <span style={styles.subtitle}>Filtered by:</span>
-                <span
-                  style={{
-                    ...styles.badge,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    fontSize: "0.85rem",
-                    padding: "0.35rem 0.7rem",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onClearClubFilter?.()}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "inherit",
-                      font: "inherit",
-                      cursor: "pointer",
-                      padding: 0,
-                    }}
-                  >
-                    {activeClubFilter.name}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${activeClubFilter.name} filter`}
-                    onClick={() => onClearClubFilter?.()}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "inherit",
-                      font: "inherit",
-                      fontWeight: 900,
-                      cursor: "pointer",
-                      padding: 0,
-                      lineHeight: 1,
-                    }}
-                  >
-                    ×
-                  </button>
-                </span>
-              </div>
-            )}
           </div>
 
-          {renderFeedExtra?.(slotCtx)}
+          {renderFeedExtra?.(feedContext)}
 
-          <div style={dashboardLayout.grid}>
-            {loadingEvents ? (
-              <div style={styles.panel}>
-                <div style={dashboardLayout.cardBody}>Loading events...</div>
-              </div>
-            ) : filteredEvents.length === 0 ? (
-              <div style={styles.panel}>
-                <div style={dashboardLayout.cardBody}>No matching events found.</div>
-              </div>
-            ) : (
-              filteredEvents.map((event) => {
-                const dateParts = formatDateParts(event.startsAt);
+          {loadingEvents ? (
+            <div style={{ ...styles.panel, padding: "1.5rem" }}>
+              <p style={styles.subtitle}>Loading events...</p>
+            </div>
+          ) : filteredEvents.length === 0 ? (
+            <div style={{ ...styles.panel, padding: "1.5rem" }}>
+              <p style={styles.title}>NO EVENTS TO SHOW</p>
+              <p style={styles.subtitle}>
+                {mode === "student"
+                  ? "Follow clubs in the Following tab or clear your search filter to see upcoming events."
+                  : "Create your first event above to publish it to your followers."}
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              {filteredEvents.map((ev) => {
+                const startParts = formatDateParts(ev.startsAt);
+                const endParts = formatDateParts(ev.endsAt);
+
                 return (
-                  <article key={event.id} style={styles.panel}>
-                    <div style={styles.cardHeaderYellow}>
-                      {mode === "club" ? "MANAGED EVENT" : "UPCOMING EVENT"}
-                    </div>
-                    <div style={dashboardLayout.cardBody}>
-                      <div style={dashboardLayout.dateBlock}>
-                        <span style={{ fontSize: "2rem", fontWeight: 900, lineHeight: 1 }}>
-                          {dateParts.day}
-                        </span>
-                        <span style={{ fontSize: "0.85rem", fontWeight: "bold" }}>
-                          {dateParts.month}
-                        </span>
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                        <h3 style={styles.title}>{event.title}</h3>
-                        <p style={styles.subtitle}>Hosted by: {event.clubName}</p>
-                        {event.location && (
-                          <p style={styles.subtitle}>Location: {event.location}</p>
-                        )}
-                      </div>
+                  <article key={ev.id} style={styles.panel}>
+                    <div
+                      style={{
+                        ...styles.cardHeaderYellow,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span>{ev.clubName}</span>
+                      <span>
+                        {startParts.date} · {startParts.time}
+                      </span>
                     </div>
 
-                    {renderEventActions && (
-                      <div style={{ padding: "0 1rem 1rem 1rem", ...dashboardLayout.row }}>
-                        {renderEventActions(event, slotCtx)}
-                      </div>
-                    )}
+                    <div style={{ padding: "1.25rem" }}>
+                      <h2 style={styles.title}>{ev.title}</h2>
+                      <p style={styles.subtitle}>
+                        Starts: {startParts.full} | Ends: {endParts.full}
+                      </p>
+                      {ev.location && <p style={styles.subtitle}>Location: {ev.location}</p>}
+                      {ev.description && (
+                        <p style={{ margin: "0.75rem 0 0 0", color: "#000000" }}>
+                          {ev.description}
+                        </p>
+                      )}
+
+                      {renderEventActions && (
+                        <div style={{ ...dashboardLayout.row, marginTop: "1rem" }}>
+                          {renderEventActions(ev, feedContext)}
+                        </div>
+                      )}
+                    </div>
                   </article>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
       )}
 
       {activeTab === "following" && mode === "student" && (
         <section style={styles.sectionWidth}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void loadClubs(clubSearch);
-            }}
-            style={{ ...styles.panel, padding: "1rem", marginBottom: "1rem" }}
-          >
-            <div style={dashboardLayout.filterRow}>
+          <div style={{ ...styles.panel, padding: "1rem", marginBottom: "1rem" }}>
+            <div style={dashboardLayout.row}>
               <input
                 type="search"
-                placeholder="Search clubs by name or description..."
+                aria-label="Search clubs"
+                placeholder="Search clubs by name..."
                 value={clubSearch}
                 onChange={(e) => setClubSearch(e.target.value)}
                 style={{ ...styles.input, flex: 1 }}
               />
-              <button type="submit" style={dashboardLayout.uniformBtn}>
+              <button
+                type="button"
+                onClick={() => void fetchClubs(clubSearch)}
+                style={dashboardLayout.uniformBtn}
+              >
                 SEARCH
               </button>
             </div>
-          </form>
+          </div>
 
-          {inspectedClub && (
-            <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.5rem" }}>
-              <h2 style={styles.title}>{inspectedClub.name}</h2>
-              <p style={styles.subtitle}>Followers: {inspectedClub.followerCount}</p>
+          {selectedClub && (
+            <div style={{ ...styles.panel, padding: "1.25rem", marginBottom: "1rem" }}>
+              <h2 style={styles.title}>{selectedClub.name}</h2>
+              <p style={styles.subtitle}>Followers: {selectedClub.followerCount}</p>
               <p style={{ margin: "0.5rem 0 1rem 0", color: "#000000" }}>
-                {inspectedClub.description || "No club description."}
+                {selectedClub.description || "No club description provided."}
               </p>
-              <h3 style={{ ...styles.title, fontSize: "1rem", marginBottom: "0.5rem" }}>
-                CLUB EVENTS
-              </h3>
-              {loadingClubEvents ? (
-                <p style={styles.subtitle}>Loading club events...</p>
-              ) : clubEvents.length === 0 ? (
-                <p style={styles.subtitle}>No events listed for this club.</p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                  {clubEvents.map((ev) => (
-                    <div
-                      key={ev.id}
-                      style={{
-                        border: "2px solid #000000",
-                        padding: "0.75rem",
-                        backgroundColor: "#FAFAFA",
-                      }}
-                    >
-                      <strong>{ev.title}</strong> — {formatDateParts(ev.startsAt).full}
-                      {ev.location ? ` (${ev.location})` : ""}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div style={{ marginTop: "1rem" }}>
+              <div style={dashboardLayout.row}>
                 <button
                   type="button"
-                  onClick={() => setInspectedClub(null)}
+                  onClick={() => void handleToggleFollow(selectedClub)}
+                  style={
+                    selectedClub.isFollowing
+                      ? dashboardLayout.uniformBtnLight
+                      : dashboardLayout.uniformBtn
+                  }
+                >
+                  {selectedClub.isFollowing ? "UNFOLLOW" : "FOLLOW"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedClub(null)}
                   style={dashboardLayout.uniformBtnLight}
                 >
-                  CLOSE CLUB
+                  CLOSE
                 </button>
               </div>
             </div>
           )}
 
-          <div style={dashboardLayout.grid}>
-            {loadingClubs ? (
-              <div style={styles.panel}>
-                <div style={dashboardLayout.cardBody}>Loading clubs...</div>
-              </div>
-            ) : clubs.length === 0 ? (
-              <div style={styles.panel}>
-                <div style={dashboardLayout.cardBody}>No clubs found.</div>
-              </div>
-            ) : (
-              clubs.map((club) => (
-                <div key={club.id} style={styles.panel}>
-                  <div style={styles.cardHeaderYellow}>
-                    {club.isFollowing ? "FOLLOWING" : "CAMPUS CLUB"}
-                  </div>
-                  <div style={{ padding: "1rem" }}>
-                    <h3 style={styles.title}>{club.name}</h3>
+          {loadingClubs ? (
+            <div style={{ ...styles.panel, padding: "1.5rem" }}>
+              <p style={styles.subtitle}>Loading clubs...</p>
+            </div>
+          ) : clubs.length === 0 ? (
+            <div style={{ ...styles.panel, padding: "1.5rem" }}>
+              <p style={styles.title}>NO CLUBS FOUND</p>
+              <p style={styles.subtitle}>Try a different search query.</p>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+              {clubs.map((club) => (
+                <div
+                  key={club.id}
+                  style={{
+                    ...styles.panel,
+                    padding: "1rem 1.25rem",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "1rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: "200px" }}>
+                    <h2 style={styles.title}>{club.name}</h2>
                     <p style={styles.subtitle}>Followers: {club.followerCount}</p>
-                    <p style={{ margin: "0.5rem 0 1rem 0", color: "#000000" }}>
-                      {club.description || "No description provided."}
-                    </p>
-                    <div style={dashboardLayout.row}>
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenClub(club)}
-                        style={dashboardLayout.uniformBtnLight}
-                      >
-                        VIEW EVENTS
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleFollow(club.id)}
-                        style={club.isFollowing ? dashboardLayout.uniformBtnLight : dashboardLayout.uniformBtn}
-                      >
-                        {club.isFollowing ? "UNFOLLOW" : "FOLLOW"}
-                      </button>
-                    </div>
+                    {club.description && <p style={styles.subtitle}>{club.description}</p>}
+                  </div>
+
+                  <div style={dashboardLayout.row}>
+                    <button
+                      type="button"
+                      onClick={() => void handleInspectClub(club)}
+                      style={dashboardLayout.uniformBtnLight}
+                    >
+                      DETAILS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleFollow(club)}
+                      style={
+                        club.isFollowing
+                          ? dashboardLayout.uniformBtnLight
+                          : dashboardLayout.uniformBtn
+                      }
+                    >
+                      {club.isFollowing ? "FOLLOWING" : "FOLLOW"}
+                    </button>
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
       {activeTab === "profile" && (
         <section style={styles.sectionWidth}>
-          <div style={{ ...styles.panel, padding: "1.5rem", textAlign: "left" }}>
-            <h2 style={{ ...styles.title, textAlign: "left" }}>ACCOUNT DETAILS</h2>
-            {loadingProfile ? (
-              <p style={{ ...styles.subtitle, textAlign: "left" }}>Loading profile...</p>
+          <div style={{ ...styles.panel, padding: "1.5rem", marginBottom: "1.25rem" }}>
+            <h2 style={styles.title}>ACCOUNT DETAILS</h2>
+            {loadingProfile && !profile ? (
+              <p style={styles.subtitle}>Loading profile...</p>
             ) : (
-              <div style={dashboardLayout.leftAlignedBlock}>
-                <p style={{ ...styles.subtitle, textAlign: "left" }}>
-                  Email: {profile?.user?.email ?? "N/A"}
-                </p>
-                {mode === "student" && (
-                  <>
+              profile && (
+                <div style={dashboardLayout.leftAlignedBlock}>
+                  <p style={{ ...styles.subtitle, textAlign: "left" }}>Name: {profile.name}</p>
+                  <p style={{ ...styles.subtitle, textAlign: "left" }}>Email: {profile.email}</p>
+                  <p style={{ ...styles.subtitle, textAlign: "left" }}>
+                    Role: {profile.role.toUpperCase()}
+                  </p>
+                  {mode === "student" ? (
                     <p style={{ ...styles.subtitle, textAlign: "left" }}>
-                      Name: {profile?.user?.name ?? "N/A"}
+                      Following: {profile.followingCount} club(s)
                     </p>
-                    <p style={{ ...styles.subtitle, textAlign: "left" }}>
-                      Following: {profile?.followingCount ?? followedClubs.length} club(s)
-                    </p>
-                  </>
-                )}
-              </div>
+                  ) : (
+                    <>
+                      <p style={{ ...styles.subtitle, textAlign: "left" }}>
+                        Followers: {profile.followerCount}
+                      </p>
+                      <p style={{ ...styles.subtitle, textAlign: "left" }}>
+                        Events Created: {profile.eventCount ?? events.length}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )
             )}
 
-            {renderProfileExtra?.({
-              profile,
-              followers,
-              loadingFollowers,
-              eventsCount: events.length,
-              refreshProfile: loadProfile,
-              setBannerStatus: setStatusMsg,
-              setBannerError: setErrorMsg,
-            })}
+            {renderProfileExtra?.(profileContext)}
 
-            <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
-
-            <h3 style={{ ...styles.title, textAlign: "left" }}>CHANGE PASSWORD</h3>
-            <PasswordChange
-              topFields={
-                <>
-                  <label style={{ ...styles.label, width: "100%", textAlign: "left" }}>
-                    CURRENT PASSWORD
+            {mode === "club" && (
+              <form
+                onSubmit={(e) => void handleSaveClubProfile(e)}
+                style={{ ...styles.form, marginTop: "1rem" }}
+              >
+                <div style={dashboardLayout.rightAlignedBlock}>
+                  <label style={{ ...styles.label, width: "100%" }}>
+                    CLUB NAME
                     <input
-                      type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
                       required
                       style={{
                         ...styles.input,
                         width: "100%",
                         boxSizing: "border-box",
-                        textAlign: "left",
+                        textAlign: "right",
                       }}
                     />
                   </label>
                   <div style={dashboardLayout.spacer} />
+                  <label style={{ ...styles.label, width: "100%" }}>
+                    CLUB DESCRIPTION
+                    <textarea
+                      rows={3}
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      style={{
+                        ...styles.input,
+                        width: "100%",
+                        boxSizing: "border-box",
+                        textAlign: "right",
+                      }}
+                    />
+                  </label>
+                </div>
+                <div style={dashboardLayout.spacer} />
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    style={dashboardLayout.uniformBtn}
+                  >
+                    {savingProfile ? "SAVING..." : "SAVE CLUB PROFILE"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          <div style={{ ...styles.panel, padding: "1.5rem" }}>
+            <h2 style={styles.title}>CHANGE PASSWORD</h2>
+            <PasswordChange
+              onValidationError={(msg) => setBannerError(msg)}
+              topFields={
+                <>
+                  <EyeballPasswordInput
+                    label="CURRENT PASSWORD"
+                    value={currentPassword}
+                    onChange={setCurrentPassword}
+                  />
+                  <div style={dashboardLayout.spacer} />
                 </>
               }
-              onValidationError={(msg) => setErrorMsg(msg)}
-              onSubmitPasswords={async ({ newPassword: nextPwd }) => {
-                clearBanners();
-                const res = await apiFetch<null>("api/users/password", {
-                  method: "PATCH",
-                  body: { currentPassword, newPassword: nextPwd },
-                });
-                if (!res.ok) {
-                  setErrorMsg(res.error ?? "Could not change password.");
-                  return false;
-                }
-                setCurrentPassword("");
-                setStatusMsg("Password updated successfully.");
-                return true;
-              }}
-              leftAction={
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  style={dashboardLayout.uniformBtnLight}
-                >
-                  LOG OUT
-                </button>
-              }
+              onSubmitPasswords={handleUpdatePassword}
             />
           </div>
         </section>
       )}
-    </div>
+    </main>
   );
 }
-
-const baseUniformBtn: CSSProperties = {
-  ...styles.button,
-  minHeight: "42px",
-  padding: "0.55rem 1rem",
-  fontSize: "0.875rem",
-  lineHeight: 1.2,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
-export const dashboardLayout: Record<string, CSSProperties> = {
-  header: {
-    ...styles.sectionWidth,
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: "1rem",
-    marginBottom: "1rem",
-  },
-  navBar: {
-    ...styles.sectionWidth,
-    display: "flex",
-    gap: "0.5rem",
-    marginBottom: "1.25rem",
-  },
-  uniformBtn: baseUniformBtn,
-  uniformBtnLight: {
-    ...baseUniformBtn,
-    ...styles.buttonLight,
-  },
-  storyStrip: {
-    display: "flex",
-    gap: "0.6rem",
-    overflowX: "auto",
-    paddingTop: "0.5rem",
-    paddingBottom: "0.25rem",
-  },
-  storyPill: {
-    whiteSpace: "nowrap",
-    borderRadius: "999px",
-    minHeight: "36px",
-    padding: "0.4rem 0.9rem",
-    fontSize: "0.8rem",
-  },
-  filterRow: {
-    display: "flex",
-    gap: "0.75rem",
-    flexWrap: "wrap",
-    alignItems: "center",
-  },
-  formCard: {
-    padding: "1.5rem",
-    marginBottom: "1.5rem",
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.9rem",
-  },
-  leftAlignedBlock: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    textAlign: "left",
-    gap: "0.5rem",
-    width: "100%",
-  },
-  rightAlignedBlock: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    textAlign: "right",
-    gap: "0.5rem",
-    width: "100%",
-  },
-  spacer: {
-    height: "0.5rem",
-    width: "100%",
-  },
-  grid: {
-    width: "100%",
-    display: "flex",
-    flexDirection: "column",
-    gap: "1.25rem",
-  },
-  cardBody: {
-    padding: "1rem",
-    display: "flex",
-    gap: "1rem",
-    alignItems: "center",
-  },
-  dateBlock: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    borderRight: "3px solid #000000",
-    paddingRight: "1rem",
-    minWidth: "50px",
-  },
-  row: {
-    display: "flex",
-    gap: "0.5rem",
-    flexWrap: "wrap",
-    alignItems: "center",
-  },
-};
