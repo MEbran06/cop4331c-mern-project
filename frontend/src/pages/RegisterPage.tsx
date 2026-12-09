@@ -84,14 +84,20 @@ export default function RegisterPage() {
             />
           </div>
 
-          <input
-            id="reg-password"
-            type="password" 
-            minLength={8} 
-            value={password} 
-            onChange={(e) => setPassword(e.target.value)} 
-            required style={styles.input}
-          />
+          <div style={styles.inputGroup}>
+            <label htmlFor="reg-password" style={styles.label}>
+              PASSWORD (MIN 8 CHARACTERS)
+            </label>
+            <input
+              id="reg-password"
+              type="password"
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              style={styles.input}
+            />
+          </div>          
 
           <div style={styles.inputGroup}>
             <label htmlFor="reg-role" style={styles.label}>

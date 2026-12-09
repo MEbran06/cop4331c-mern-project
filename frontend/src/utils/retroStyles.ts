@@ -121,6 +121,7 @@ export const retroStyles: Record<string, CSSProperties> = {
     fontWeight: "bold",
     color: "#000000",
     letterSpacing: "0.5px",
+    textAlign: "right"
   },
   input: {
     boxSizing: "border-box",
