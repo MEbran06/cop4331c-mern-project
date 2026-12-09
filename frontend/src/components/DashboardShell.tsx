@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import PasswordChange from "./PasswordChange";
+import PasswordChangeFields from "./PasswordChangeFields";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -51,6 +51,71 @@ export interface DashboardShellProps {
     setBannerStatus: (msg: string) => void;
     setBannerError: (msg: string) => void;
   }) => ReactNode;
+}
+
+function extractEventList(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === "object") {
+    const obj = payload as Record<string, unknown>;
+    if (Array.isArray(obj.events)) return obj.events;
+    if (Array.isArray(obj.data)) return obj.data;
+  }
+  return [];
+}
+
+async function fetchEventsForMode(
+  mode: "student" | "club",
+  userId: string,
+  fallbackClubName: string
+): Promise<{ ok: boolean; events: EventItem[]; error?: string }> {
+  if (mode === "club") {
+    const [upcomingRes, pastRes] = await Promise.all([
+      apiFetch<unknown>(`api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=50&skip=0`),
+      apiFetch<unknown>(`api/clubs/${encodeURIComponent(userId)}/managed-events?when=past&limit=50&skip=0`),
+    ]);
+
+    if (!upcomingRes.ok && !pastRes.ok) {
+      return {
+        ok: false,
+        events: [],
+        error: upcomingRes.error ?? pastRes.error ?? "Failed to load managed events.",
+      };
+    }
+
+    const combined = [
+      ...extractEventList(upcomingRes.data),
+      ...extractEventList(pastRes.data),
+    ].map((ev) => toDisplayEvent(ev, fallbackClubName));
+
+    const seen = new Set<string>();
+    const unique = combined.filter((ev) => {
+      if (!ev.id) return true;
+      if (seen.has(ev.id)) return false;
+      seen.add(ev.id);
+      return true;
+    });
+
+    return { ok: true, events: unique };
+  }
+
+  const res = await apiFetch<unknown>("api/events/feed");
+  if (!res.ok) {
+    return { ok: false, events: [], error: res.error ?? "Failed to load event feed." };
+  }
+  return { ok: true, events: extractEventList(res.data).map((ev) => toDisplayEvent(ev)) };
+}
+
+async function fetchClubsList(query: string): Promise<{ ok: boolean; clubs: ClubItem[]; error?: string }> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  const qs = params.toString() ? `?${params.toString()}` : "";
+
+  const res = await apiFetch<{ clubs?: unknown[] }>(`api/clubs${qs}`);
+  if (!res.ok) {
+    return { ok: false, clubs: [], error: res.error ?? "Failed to load clubs." };
+  }
+  const rawClubs = Array.isArray(res.data?.clubs) ? res.data.clubs : [];
+  return { ok: true, clubs: rawClubs.map(toDisplayClub) };
 }
 
 export default function DashboardShell({
@@ -113,32 +178,15 @@ export default function DashboardShell({
     setLoadingEvents(true);
     setErrorMsg("");
 
-    if (mode === "club") {
-      const res = await apiFetch<{ events?: unknown[] } | unknown[]>(
-        `api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=20&skip=0`
-      );
-      setLoadingEvents(false);
-      if (!res.ok) {
-        setErrorMsg(res.error ?? "Failed to load managed events.");
-        return;
-      }
-      const list = Array.isArray(res.data)
-        ? res.data
-        : Array.isArray(res.data?.events)
-          ? res.data.events
-          : [];
-      const fallbackName = String(profile?.user?.name || "Your Club");
-      setEvents(list.map((ev) => toDisplayEvent(ev, fallbackName)));
-      return;
-    }
-
-    const res = await apiFetch<unknown[]>("api/events/feed");
+    const fallbackName = String(profile?.user?.name || "Your Club");
+    const result = await fetchEventsForMode(mode, userId, fallbackName);
     setLoadingEvents(false);
-    if (!res.ok) {
-      setErrorMsg(res.error ?? "Failed to load event feed.");
+
+    if (!result.ok) {
+      setErrorMsg(result.error ?? "Failed to load events.");
       return;
     }
-    setEvents((Array.isArray(res.data) ? res.data : []).map((ev) => toDisplayEvent(ev)));
+    setEvents(result.events);
   }
 
   async function loadClubs(query = "") {
@@ -149,17 +197,14 @@ export default function DashboardShell({
     setLoadingClubs(true);
     setErrorMsg("");
 
-    const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
-    const qs = params.toString() ? `?${params.toString()}` : "";
-
-    const res = await apiFetch<{ clubs?: unknown[] }>(`api/clubs${qs}`);
+    const result = await fetchClubsList(query);
     setLoadingClubs(false);
-    if (!res.ok) {
-      setErrorMsg(res.error ?? "Failed to load clubs.");
+
+    if (!result.ok) {
+      setErrorMsg(result.error ?? "Failed to load clubs.");
       return;
     }
-    setClubs((Array.isArray(res.data?.clubs) ? res.data.clubs : []).map(toDisplayClub));
+    setClubs(result.clubs);
   }
 
   async function handleOpenClub(club: ClubItem) {
@@ -167,13 +212,14 @@ export default function DashboardShell({
     setLoadingClubEvents(true);
     setErrorMsg("");
 
-    const res = await apiFetch<unknown[]>(`api/clubs/${encodeURIComponent(club.id)}/events`);
+    const res = await apiFetch<unknown>(`api/clubs/${encodeURIComponent(club.id)}/events`);
     setLoadingClubEvents(false);
+
     if (!res.ok) {
       setErrorMsg(res.error ?? "Failed to load club events.");
       return;
     }
-    setClubEvents((Array.isArray(res.data) ? res.data : []).map((ev) => toDisplayEvent(ev, club.name)));
+    setClubEvents(extractEventList(res.data).map((ev) => toDisplayEvent(ev, club.name)));
   }
 
   async function handleToggleFollow(clubId: string) {
@@ -189,24 +235,17 @@ export default function DashboardShell({
       return;
     }
 
+    const { isFollowing, followerCount } = res.data;
     setClubs((prev) =>
-      prev.map((c) =>
-        c.id === clubId
-          ? { ...c, isFollowing: res.data.isFollowing, followerCount: res.data.followerCount }
-          : c
-      )
+      prev.map((c) => (c.id === clubId ? { ...c, isFollowing, followerCount } : c))
     );
-    if (inspectedClub?.id === clubId) {
-      setInspectedClub((prev) =>
-        prev
-          ? { ...prev, isFollowing: res.data.isFollowing, followerCount: res.data.followerCount }
-          : null
-      );
-    }
-    if (!res.data.isFollowing && activeClubFilter?.id === clubId) {
+    setInspectedClub((prev) =>
+      prev && prev.id === clubId ? { ...prev, isFollowing, followerCount } : prev
+    );
+    if (!isFollowing && activeClubFilter?.id === clubId) {
       onClearClubFilter?.();
     }
-    setStatusMsg(res.data.isFollowing ? "Followed club." : "Unfollowed club.");
+    setStatusMsg(isFollowing ? "Followed club." : "Unfollowed club.");
     void loadFeedEvents();
   }
 
@@ -600,7 +639,7 @@ export default function DashboardShell({
             <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
 
             <h3 style={styles.title}>CHANGE PASSWORD</h3>
-            <PasswordChange
+            <PasswordChangeFields
               topFields={
                 <>
                   <label style={{ ...styles.label, width: "100%" }}>
