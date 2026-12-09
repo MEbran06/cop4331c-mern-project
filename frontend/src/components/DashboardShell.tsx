@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import PasswordChange from "./PasswordChange";
+import PasswordChangeFields from "./PasswordChangeFields";
 import { apiFetch } from "../utils/api";
 import { clearSession, getSession } from "../utils/session";
 import { retroStyles as styles } from "../utils/retroStyles";
@@ -70,8 +70,12 @@ async function fetchEventsForMode(
 ): Promise<{ ok: boolean; events: EventItem[]; error?: string }> {
   if (mode === "club") {
     const [upcomingRes, pastRes] = await Promise.all([
-      apiFetch<unknown>(`api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=50&skip=0`),
-      apiFetch<unknown>(`api/clubs/${encodeURIComponent(userId)}/managed-events?when=past&limit=50&skip=0`),
+      apiFetch<unknown>(
+        `api/clubs/${encodeURIComponent(userId)}/managed-events?when=upcoming&limit=50&skip=0`
+      ),
+      apiFetch<unknown>(
+        `api/clubs/${encodeURIComponent(userId)}/managed-events?when=past&limit=50&skip=0`
+      ),
     ]);
 
     if (!upcomingRes.ok && !pastRes.ok) {
@@ -105,7 +109,9 @@ async function fetchEventsForMode(
   return { ok: true, events: extractEventList(res.data).map((ev) => toDisplayEvent(ev)) };
 }
 
-async function fetchClubsList(query: string): Promise<{ ok: boolean; clubs: ClubItem[]; error?: string }> {
+async function fetchClubsList(
+  query: string
+): Promise<{ ok: boolean; clubs: ClubItem[]; error?: string }> {
   const params = new URLSearchParams();
   if (query.trim()) params.set("q", query.trim());
   const qs = params.toString() ? `?${params.toString()}` : "";
@@ -283,6 +289,16 @@ export default function DashboardShell({
     }
   }
 
+  // Fetch profile upfront so the signed-in name badge is populated for both clubs and students
+  useEffect(() => {
+    if (!session) {
+      navigate("/");
+      return;
+    }
+    void loadProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, mode]);
+
   useEffect(() => {
     if (!session) {
       navigate("/");
@@ -325,6 +341,9 @@ export default function DashboardShell({
   }, [events, activeClubFilter, searchQuery]);
 
   const followedClubs = useMemo(() => clubs.filter((c) => c.isFollowing), [clubs]);
+  const signedInName =
+    String(profile?.user?.name ?? "").trim() || String(mode ?? "user").toUpperCase();
+
   const slotCtx = {
     events,
     clubs,
@@ -338,9 +357,18 @@ export default function DashboardShell({
       <header style={dashboardLayout.header}>
         <div>
           <h1 style={styles.badge}>{String(heading ?? "DASHBOARD")}</h1>
-          <p style={styles.subtitle}>
-            Signed in as <strong>{String(mode ?? "user").toUpperCase()}</strong>
-          </p>
+          <div style={{ marginTop: "0.45rem" }}>
+            <span
+              style={{
+                ...styles.badge,
+                display: "inline-block",
+                fontSize: "0.85rem",
+                padding: "0.3rem 0.65rem",
+              }}
+            >
+              SIGNED IN {signedInName}
+            </span>
+          </div>
         </div>
         <button type="button" onClick={handleLogout} style={dashboardLayout.uniformBtn}>
           LOG OUT
@@ -608,17 +636,21 @@ export default function DashboardShell({
 
       {activeTab === "profile" && (
         <section style={styles.sectionWidth}>
-          <div style={{ ...styles.panel, padding: "1.5rem" }}>
-            <h2 style={styles.title}>ACCOUNT DETAILS</h2>
+          <div style={{ ...styles.panel, padding: "1.5rem", textAlign: "left" }}>
+            <h2 style={{ ...styles.title, textAlign: "left" }}>ACCOUNT DETAILS</h2>
             {loadingProfile ? (
-              <p style={styles.subtitle}>Loading profile...</p>
+              <p style={{ ...styles.subtitle, textAlign: "left" }}>Loading profile...</p>
             ) : (
-              <div style={dashboardLayout.rightAlignedBlock}>
-                <p style={styles.subtitle}>Email: {profile?.user?.email ?? "N/A"}</p>
+              <div style={dashboardLayout.leftAlignedBlock}>
+                <p style={{ ...styles.subtitle, textAlign: "left" }}>
+                  Email: {profile?.user?.email ?? "N/A"}
+                </p>
                 {mode === "student" && (
                   <>
-                    <p style={styles.subtitle}>Name: {profile?.user?.name ?? "N/A"}</p>
-                    <p style={styles.subtitle}>
+                    <p style={{ ...styles.subtitle, textAlign: "left" }}>
+                      Name: {profile?.user?.name ?? "N/A"}
+                    </p>
+                    <p style={{ ...styles.subtitle, textAlign: "left" }}>
                       Following: {profile?.followingCount ?? followedClubs.length} club(s)
                     </p>
                   </>
@@ -638,11 +670,11 @@ export default function DashboardShell({
 
             <hr style={{ border: "1px solid #000000", margin: "1.5rem 0" }} />
 
-            <h3 style={styles.title}>CHANGE PASSWORD</h3>
-            <PasswordChange
+            <h3 style={{ ...styles.title, textAlign: "left" }}>CHANGE PASSWORD</h3>
+            <PasswordChangeFields
               topFields={
                 <>
-                  <label style={{ ...styles.label, width: "100%" }}>
+                  <label style={{ ...styles.label, width: "100%", textAlign: "left" }}>
                     CURRENT PASSWORD
                     <input
                       type="password"
@@ -653,7 +685,7 @@ export default function DashboardShell({
                         ...styles.input,
                         width: "100%",
                         boxSizing: "border-box",
-                        textAlign: "right",
+                        textAlign: "left",
                       }}
                     />
                   </label>
@@ -749,6 +781,14 @@ export const dashboardLayout: Record<string, CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: "0.9rem",
+  },
+  leftAlignedBlock: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    textAlign: "left",
+    gap: "0.5rem",
+    width: "100%",
   },
   rightAlignedBlock: {
     display: "flex",
